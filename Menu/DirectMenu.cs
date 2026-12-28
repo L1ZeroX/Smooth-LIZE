@@ -57,7 +57,14 @@ namespace LizeDesk {
     new Input{type=0,mouseFlags=0x10}, // MOUSEEVENTF_RIGHTUP, no movement or second down
     up
    };
+   internal static bool InWindow(IntPtr w,int x,int y){
+    var hit=WindowFromPoint(new Pt{X=x,Y=y});
+    return hit!=IntPtr.Zero&&(hit==w||GetAncestor(hit,2)==w);
+   }
    static Agent active;
+   static int epoch;
+   internal static int Epoch {get{return Volatile.Read(ref epoch);}}
+   internal static void CancelPending(){Interlocked.Increment(ref epoch);}
    static long releasedAt=-500;
    internal static bool RecentRelease {get{return Desk.Now-Interlocked.Read(ref releasedAt)<120;}}
    internal static bool SendRelease(Func<uint,Input[],int,uint> send){
@@ -88,6 +95,7 @@ namespace LizeDesk {
     a.Start();
    }
    internal static void Stop(){
+    CancelPending();
     var a=active;active=null;
     if(a!=null)a.Stop();
    }
@@ -155,6 +163,7 @@ namespace LizeDesk {
     bool Route(int msg,IntPtr data){
      // Ignore other input immediately. Keep only the start of a pending
      // desktop click. No click history, application titles or file names.
+     if(msg==0x201||msg==0x204||msg==0x207||msg==0x20B)CancelPending();
      if(msg!=0x204 && !press.Pending)return false;
      if(msg!=0x204&&msg!=0x205&&msg!=0x200){press.Cancel();return false;}
      Mouse m=(Mouse)Marshal.PtrToStructure(data,typeof(Mouse));
@@ -167,7 +176,11 @@ namespace LizeDesk {
       press.Down(view,p.X,p.Y,GetSystemMetrics(68),GetSystemMetrics(69));
       return false;
      }
-     if(!press.Release(view,p.X,p.Y,Ready(view))||stopped||Modified())return false;
+     if(!press.Release(view,p.X,p.Y,true)||stopped||Modified())return false;
+     // Explorer can still be receiving focus. Never inject in that case,
+     // but briefly watch for a verified shell popup near this release.
+     RecoverAfterClick(pid,p.X,p.Y,Epoch);
+     if(!Ready(view)||stopped||Modified())return false;
      // Allow the SHOW callback to queue a retry during our short Shift pulse.
      // Suppress the physical release only if its replacement reached the queue.
      Interlocked.Exchange(ref releasedAt,Desk.Now);

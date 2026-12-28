@@ -156,6 +156,7 @@ namespace LizeDesk {
       next.Show(cover,click,!Showing);cover=null;
       pending.Remove(w);
       live.Add(next);next=null;
+      if(expandEnabled)Direct.CancelPending();
       timer.Start();
       Desk.Log("Desktop menu "+live[live.Count-1].Mode+" "+rows.Count+" rows, surfaces="+live.Count);
     }catch(Exception e){Desk.Log("Menu fallback "+e.GetType().Name);}

@@ -1,4 +1,4 @@
-# Smooth LIZE 0.6.3
+# Smooth LIZE 0.6.4
 
 This independent Windows build is based on Smooth v0.6.0 at
 https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f.
@@ -22,7 +22,7 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.3-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.4-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
@@ -57,12 +57,16 @@ is for the application updater. Windows Authenticode is separate.
 Run smooth.exe --verify-package FILE to validate the local pair for that build,
 or smooth.exe --verify-release to check the latest online package without running it.
 
-## Optional integrations in 0.6.3
+## Optional integrations in 0.6.4
 
 Menu/Build.ps1 -TestModern runs isolated WPF and UI Automation tests.
 Explorer's XAML popup is scoped by process, desktop foreground, class and
 window lifetime. Only a visible, enabled, uniquely identified expansion
-command is eligible. Unknown menus remain native. Test the desktop on a
+command is eligible. A short series of checks on desktop releases covers missed
+SHOW events. The checks are cancelled by subsequent clicks or completed
+classic rendering. TestModern includes delayed UI Automation availability,
+a missing notification and reuse of one WPF fixture window.
+Unknown menus remain native. Test the desktop on a
 standard Windows 11 installation as well as a legacy menu installation.
 
 The optional wizard download is pinned to Glint 1.1.0 from shadijhade/glint.

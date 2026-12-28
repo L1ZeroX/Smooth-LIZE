@@ -2,6 +2,7 @@
 using System;
 using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Automation;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
@@ -33,12 +34,36 @@ namespace LizeDesk {
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd,uint cmd);
   static int modernGeneration;
   static IntPtr modernHwnd;
-  static long modernSince;
+  static int modernEpoch;
+  static bool probing,invoked;
+  internal static bool Busy(IntPtr seen,int previous,IntPtr window,int epoch,bool running,bool requested){
+    return window==seen&&epoch==previous&&(running||requested);
+  }
   static int probes;
   static void ModernStop() {
     Interlocked.Increment(ref modernGeneration);modernHwnd=IntPtr.Zero;
   }
+  static bool IsShellPopup(IntPtr w){
+#if TEST
+    return owner!=IntPtr.Zero&&w==owner;
+#else
+    return XamlPopup(Desk.Class(w));
+#endif
+  }
+#if TEST
+  // Use only the test process's WPF fixture. No changes to Explorer.
+  internal static void TestRelease(IntPtr window,Box b){
+    uint pid;GetWindowThreadProcessId(window,out pid);
+    if(pid!=(uint)System.Diagnostics.Process.GetCurrentProcess().Id)throw new InvalidOperationException();
+    owner=window;expandEnabled=true;
+    Direct.CancelPending();
+    RecoverAfterClick(pid,b.L,b.T,Direct.Epoch);
+  }
+#endif
   static bool OnDesktop(IntPtr w,uint pid) {
+#if TEST
+    if(w==owner&&pid==(uint)System.Diagnostics.Process.GetCurrentProcess().Id)return true;
+#endif
     IntPtr f=Desk.GetForegroundWindow();
     if(f==IntPtr.Zero)return false;
     uint fp;GetWindowThreadProcessId(f,out fp);
@@ -49,7 +74,60 @@ namespace LizeDesk {
     return parent!=IntPtr.Zero&&Desktop(parent);
   }
   static bool CancelKeys() {
-    return GetAsyncKeyState(16)<0||GetAsyncKeyState(27)<0||GetAsyncKeyState(1)<0;
+    return GetAsyncKeyState(16)<0||GetAsyncKeyState(27)<0||GetAsyncKeyState(1)<0||
+     GetAsyncKeyState(17)<0||GetAsyncKeyState(18)<0||GetAsyncKeyState(91)<0||GetAsyncKeyState(92)<0;
+  }
+  internal static bool NearClick(Box b,int x,int y){
+    return b.W>=105&&b.W<=1800&&b.H>=65&&b.H<=6000&&
+     x>=b.L-80&&x<=b.R+80&&y>=b.T-80&&y<=b.B+80;
+  }
+  // A missed SHOW event must not leave the user at "Show more options".
+  // Only run after an unmodified click in the desktop view. No idle polling.
+  static void RecoverAfterClick(uint pid,int x,int y,int epoch){
+    long until=Desk.Now+1100;
+    timer.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{
+     if(epoch!=Direct.Epoch||!expandEnabled||Desk.Now>until)return;
+     var wait=new DispatcherTimer(DispatcherPriority.Background);
+     int[] intervals={55,100,220,450};
+     int index=0;
+     wait.Interval=TimeSpan.FromMilliseconds(intervals[0]);
+     wait.Tick+=delegate{
+      wait.Stop();
+      try{
+       if(!expandEnabled||epoch!=Direct.Epoch||Desk.Now>until||CancelKeys())return;
+       uint shell;
+       if(owner==IntPtr.Zero||GetWindowThreadProcessId(owner,out shell)==0||shell!=pid)return;
+       IntPtr candidate=IntPtr.Zero;
+       bool several=false;
+       EnumWindows(delegate(IntPtr w,IntPtr unused){
+         uint proc;Box b;
+         if(GetWindowThreadProcessId(w,out proc)==0||proc!=pid||!IsWindowVisible(w)||
+            !IsShellPopup(w)||!GetWindowRect(w,out b)||!NearClick(b,x,y)||!OnDesktop(w,pid))return true;
+         if(!several&&candidate!=IntPtr.Zero){several=true;return false;}
+         candidate=w;return true;
+       },IntPtr.Zero);
+       if(epoch!=Direct.Epoch)return;
+       if(!several&&candidate!=IntPtr.Zero){
+        ModernEvent(0x8002,candidate,0,0);
+        if(modernHwnd==candidate&&modernEpoch==epoch&&invoked)return;
+       }
+       if(++index<intervals.Length){wait.Interval=TimeSpan.FromMilliseconds(intervals[index]);wait.Start();}
+      }catch(Exception){} // No synthetic click or command when the shell is changing.
+     };
+     wait.Start();
+    }));
+  }
+  // Visibility, focus and the accessible item tree are often published at
+  // different times. An incomplete snapshot isn't a cancellation.
+  internal static bool RetryPopup(Func<bool> current,Func<bool> attempt,Action<int> pause){
+    foreach(int delay in new[]{0,25,55,100,160,245,360}){
+     if(!current())return false;
+     if(delay!=0)pause(delay);
+     if(!current())return false;
+     try{if(attempt())return true;}
+     catch(ElementNotAvailableException){}catch(COMException){}catch(InvalidOperationException){}
+    }
+    return false;
   }
   // Explorer-only SHOW/POPUPSTART hooks run on the dispatch thread. UIA calls
   // are off that thread and scoped to the single popup, never the desktop tree.
@@ -58,41 +136,43 @@ namespace LizeDesk {
       if(w==modernHwnd&&(obj==0||!IsWindowVisible(w)))ModernStop();
       return;
     }
-    if(!XamlPopup(Desk.Class(w))||(CancelKeys()&&!Direct.RecentRelease))return;
+    if(!IsShellPopup(w)||(CancelKeys()&&!Direct.RecentRelease))return;
     // A WinEvent may have been raised by a different thread within Explorer.
     uint source;tid=GetWindowThreadProcessId(w,out source);
-    if(tid==0||!OnDesktopOfShell(w,tid))return;
     uint pid;GetWindowThreadProcessId(owner,out pid);
-    if(w==modernHwnd&&Desk.Now-modernSince<900)return;
+    if(tid==0||source!=pid||pid==0||!OnDesktop(w,pid))return;
+    int epoch=Direct.Epoch;
+    if(Busy(modernHwnd,modernEpoch,w,epoch,probing,invoked))return;
     if(Interlocked.CompareExchange(ref probes,0,0)>=2)return;
-    modernHwnd=w;modernSince=Desk.Now;
+    modernHwnd=w;modernEpoch=epoch;probing=true;invoked=false;
     int ticket=Interlocked.Increment(ref modernGeneration);
-    long limit=Desk.Now+750;
+    long limit=Desk.Now+1250;
     Interlocked.Increment(ref probes);
     ThreadPool.QueueUserWorkItem(delegate {
+     bool requested=false;
      try {
+      Func<bool> current=delegate{
+       return Volatile.Read(ref modernGeneration)==ticket&&epoch==Direct.Epoch&&Desk.Now<=limit&&
+         GetAsyncKeyState(27)>=0&&GetAsyncKeyState(1)>=0;
+      };
       Func<bool> live=delegate{
        uint process;
-       return Interlocked.CompareExchange(ref modernGeneration,0,0)==ticket&&Desk.Now<=limit&&
-        GetWindowThreadProcessId(w,out process)==tid&&process==pid&&IsWindowVisible(w)&&
-        XamlPopup(Desk.Class(w))&&!CancelKeys()&&OnDesktop(w,pid);
+       return current()&&GetWindowThreadProcessId(w,out process)==tid&&process==pid&&IsWindowVisible(w)&&
+        IsShellPopup(w)&&!CancelKeys()&&OnDesktop(w,pid);
       };
-      foreach(int delay in new[]{0,28,72,140}) {
-       if(delay!=0)Thread.Sleep(delay);
-       if(!live()){if(delay==0)continue;return;}
-       Box b;if(!GetWindowRect(w,out b)||b.W<105||b.H<65||b.W>1800||b.H>6000)continue;
-       try {
-        if(ExpandPopup(w,pid,b,live))return;
-       }catch(ElementNotAvailableException){}catch(COMException){}
-      }
-     }catch(Exception){ /* Fail open to the untouched Windows menu. */ }
-     finally{Interlocked.Decrement(ref probes);}
+      requested=RetryPopup(current,delegate{
+       if(!live())return false;
+       Box b;if(!GetWindowRect(w,out b)||b.W<105||b.H<65||b.W>1800||b.H>6000)return false;
+       return ExpandPopup(w,pid,b,live);
+      },Thread.Sleep);
+     }catch(Exception){ /* Leave unrecognized windows alone. */ }
+     finally{
+      Interlocked.Decrement(ref probes);
+      timer.Dispatcher.BeginInvoke(new Action(delegate{
+       if(Volatile.Read(ref modernGeneration)==ticket){probing=false;invoked=requested;}
+      }));
+     }
     });
-  }
-  static bool OnDesktopOfShell(IntPtr w,uint tid) {
-    uint pid,app;
-    GetWindowThreadProcessId(owner,out pid);
-    return pid!=0&&GetWindowThreadProcessId(w,out app)==tid&&app==pid&&OnDesktop(w,pid);
   }
 
   // Require an enabled, visible menu item in the lower portion of this popup.
@@ -123,9 +203,12 @@ namespace LizeDesk {
    }
    // Some XAML islands expose their children through the owning tree, but
    // still report the row at its screen coordinates. Never click a coordinate.
-   if(hit==null && items.Count==0 && live()){
+   if(hit==null && live()){
     foreach(int depth in new[]{24,40,65}){
-     var node=AutomationElement.FromPoint(new Point((box.L+box.R)*.5,box.B-depth));
+     if(box.H<=depth||!live())break;
+     int px=box.L+box.W/2,py=box.B-depth;
+     if(!Direct.InWindow(w,px,py))continue;
+     var node=AutomationElement.FromPoint(new Point(px,py));
      for(int i=0;node!=null&&i<4&&live();i++){
       if(node.Current.ProcessId!=pid)break;
       hit=MatchItem(node,pid,box);

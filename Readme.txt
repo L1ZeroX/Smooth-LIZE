@@ -1,8 +1,8 @@
-Smooth LIZE  0.6.3     |     Windows 11 x64
+Smooth LIZE  0.6.4     |     Windows 11 x64
 2026-12-29     非公式カスタム版
 
 ■ 使い始める
-Smooth-LIZE-Setup-0.6.3-x64.exe を実行し、保存するフォルダーを選びます。
+Smooth-LIZE-Setup-0.6.4-x64.exe を実行し、保存するフォルダーを選びます。
 このセットアップに Windows の発行元署名はありません。配布元と SHA-256 をご確認ください。
 別の Smooth が動いていれば、そちらを終了してから「Smooth LIZE」を開いてください。
 通常起動では Smooth のバーとデスクトップ用メニューが有効になります。

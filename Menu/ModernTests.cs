@@ -30,6 +30,20 @@ namespace LizeDesk {
    click.Down(a,11,12,4,4);Check(!click.Release(b,11,12,true),"another target ignored");
    click.Down(a,11,12,4,4);Check(!click.Release(a,11,12,false),"unrelated foreground ignored");
    click.Down(IntPtr.Zero,11,12,4,4);Check(!click.Release(IntPtr.Zero,11,12,true),"off desktop ignored");
+   var rect=new MenuGlass.Box{L=-1600,T=55,R=-1310,B=469};
+   Check(MenuGlass.NearClick(rect,-1612,48)&&MenuGlass.NearClick(rect,-1300,470),"popup on either side of a click");
+   Check(!MenuGlass.NearClick(rect,-500,420)&&!MenuGlass.NearClick(rect,200,420),"distant popup rejected");
+   Check(!MenuGlass.NearClick(new MenuGlass.Box{L=4,T=20,R=5,B=22},4,20),"unmeasured popup rejected");
+   Check(MenuGlass.Busy(a,1,a,1,true,false)&&MenuGlass.Busy(a,1,a,1,false,true),"single request per open popup");
+   Check(!MenuGlass.Busy(a,1,a,2,true,false)&&!MenuGlass.Busy(a,1,a,1,false,false)&&!MenuGlass.Busy(a,1,b,1,true,true),"new click, incomplete popup or new handle can retry");
+   int elapsed=0,attempts=0;
+   bool late=MenuGlass.RetryPopup(()=>true,()=>{attempts++;return elapsed>=550;},ms=>{elapsed+=ms;});
+   Check(late&&elapsed==585&&attempts==6,"delayed presentation and early exit");
+   int session=MenuGlass.Direct.Epoch;
+   attempts=0;
+   Check(!MenuGlass.RetryPopup(()=>session==MenuGlass.Direct.Epoch,()=>{attempts++;return false;},ms=>MenuGlass.Direct.CancelPending())&&attempts==1,"new click cancels a waiting request");
+   attempts=0;
+   Check(!MenuGlass.RetryPopup(()=>true,()=>{attempts++;return false;},ms=>{})&&attempts==7,"bounded retries");
    var events=MenuGlass.Direct.sequence;
    Check(Marshal.SizeOf(typeof(MenuGlass.Direct.Input))==40&&events.Length==3&&
      events[0].type==1&&events[0].vk==0xA0&&events[0].keyFlags==0&&
@@ -79,6 +93,30 @@ namespace LizeDesk {
      AutomationProperties.SetName(wrong,"Show more options");
      Check(!await expand(pid,true),"ambiguous menu ignored");
      Check(noise==0&&invoked==2,"exactly two UIA invocations");
+     AutomationProperties.SetName(wrong,"Open");
+     more.IsEnabled=false;
+     var latePopup=Task.Run(()=>MenuGlass.RetryPopup(()=>true,
+      ()=>MenuGlass.ExpandPopup(hwnd,pid,box,()=>true),System.Threading.Thread.Sleep));
+     await Task.Delay(375);
+     more.IsEnabled=true;
+     Check(await latePopup,"late accessible item after 375ms");
+     await Task.Delay(60);
+     Check(noise==0&&invoked==3,"late command expanded exactly once");
+     // Omit the SHOW event completely. Exercise the dispatcher, real
+     // window enumeration, UI Automation and same-handle reopen path.
+     MenuGlass.TestRelease(hwnd,box);
+     for(int i=0;i<35&&invoked==3;i++)await Task.Delay(20);
+     Check(invoked==4&&noise==0,"missed show notification recovered");
+     MenuGlass.TestRelease(hwnd,box);
+     MenuGlass.TestRelease(hwnd,box);
+     for(int i=0;i<35&&invoked==4;i++)await Task.Delay(20);
+     Check(invoked==5&&noise==0,"reused popup and rapid new click");
+     await Task.Delay(950);
+     Check(invoked==5&&noise==0,"no duplicate expansion on later probes");
+     MenuGlass.TestRelease(hwnd,box);
+     MenuGlass.Direct.CancelPending();
+     await Task.Delay(150);
+     Check(invoked==5&&noise==0,"cancelled click did not expand");
      app.Shutdown(0);
     }catch(Exception ex){Console.Error.WriteLine(ex.ToString());app.Shutdown(1);}
    };
