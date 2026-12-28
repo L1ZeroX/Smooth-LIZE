@@ -1,0 +1,36 @@
+[general]
+language = "ja"
+win_key = true
+replace_taskbar = true
+clock = "h24"
+
+[look]
+theme = "dark"
+glass = "live"
+tint = 0.44368422
+style = "calm"
+speed = "normal"
+desk_motion = true
+desk_menu = true
+
+[bar]
+edge = "bottom"
+order = ["disk", "memory", "cpu", "pill", "apps", "ai", "status", "network", "show-desktop"]
+all_screens = true
+apps_on = "everywhere"
+floating_panels = true
+hide = "covered"
+reveal_px = 129
+chat_guard = true
+chat_delay_ms = 450
+reserve_space = true
+icon_size = 28.0
+magnify = true
+labels = true
+disk = "free"
+
+[search]
+classic_start = true
+start_chatgpt = true
+start_claude = false
+start_gemini = false

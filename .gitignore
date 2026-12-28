@@ -1,0 +1,10 @@
+/dist/
+/target/
+/QA/
+*.log
+*.pfx
+*.pem
+*.key
+*.pdb
+*.user
+.env
