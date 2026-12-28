@@ -371,6 +371,7 @@ pub struct State {
     pub cfg: Config,
     pub glint: bool,
     pub glint_available: bool,
+    pub glint_installed: bool,
     pub glint_failed: bool,
     pub look: os::util::SystemLook,
     pub pal: Palette,
@@ -474,6 +475,7 @@ impl State {
         State {
             glint: os::glint::enabled(),
             glint_available: os::glint::available(),
+            glint_installed: os::glint::is_installed(),
             glint_failed: false,
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,

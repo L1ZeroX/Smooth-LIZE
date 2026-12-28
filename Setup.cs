@@ -18,9 +18,9 @@ using System.Windows.Media.Imaging;
 using Dialog=System.Windows.Forms.FolderBrowserDialog;
 [assembly:AssemblyTitle("Smooth LIZE セットアップ")]
 [assembly:AssemblyProduct("Smooth LIZE")]
-[assembly:AssemblyDescription("Smooth LIZE 0.6.1 非公式カスタム版の日本語セットアップ")]
-[assembly:AssemblyVersion("0.6.1.0")]
-[assembly:AssemblyFileVersion("0.6.1.0")]
+[assembly:AssemblyDescription("Smooth LIZE 0.6.2 非公式カスタム版の日本語セットアップ")]
+[assembly:AssemblyVersion("0.6.2.0")]
+[assembly:AssemblyFileVersion("0.6.2.0")]
 
 class Setup {
     const string M="msi.dll";
@@ -30,10 +30,10 @@ class Setup {
     [DllImport(M)] static extern int MsiSetInternalUI(int level,IntPtr wnd);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int id,ref int value,int size);
 #if QA
-    const string Product="{457466EF-2268-49FA-9144-4399224AC86F}", App="Smooth LIZE QA 07";
+    const string Product="{3AA980D0-25B4-40A7-9730-41CA2CC339AF}", App="Smooth LIZE QA 07";
     const string Upgrade="{BA1A6205-6456-4A77-A9F2-5924554344D2}", Component="{B06926CE-405C-447F-A701-B6B5EABB3CA7}";
 #else
-    const string Product="{5CC8BA2B-F1CC-4222-8DD1-7FC388D004A9}", App="Smooth LIZE";
+    const string Product="{926F7592-67BF-49DA-A434-F9E86DD7EED9}", App="Smooth LIZE";
     const string Upgrade="{0AA4B2DE-7C97-43AB-AA6A-FCF3D35428B1}", Component="{C9B57780-44BC-4A9B-A06B-59230D7873A2}";
 #endif
     static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -201,7 +201,7 @@ class Setup {
                 } catch(InvalidOperationException) {}
             }
             var v=FileVersionInfo.GetVersionInfo(binary);
-            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,6,1))
+            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,6,2))
                 throw new Exception("既に新しいバージョンが入っています。");
         }
         string dir=Path.Combine(Path.GetTempPath(),"SmoothLIZE-"+Guid.NewGuid().ToString("N"));
@@ -229,6 +229,76 @@ class Setup {
             try{File.Delete(pkg);Directory.Delete(dir,false);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
     }
+    // Optional Glint download. Do not run it, change its settings, or replace
+    // a previous installer. The interactive wizard is the only opt-in.
+    const string GlintUri="https://github.com/shadijhade/glint/releases/download/v1.1.0/Glint-setup.exe";
+    const string GlintDigest="E080F6F316CEFA5CCBA4DE4F078A2708E49F4F0894A593C764D744913BAA6832";
+    const long GlintLength=32318489;
+    [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath(ref Guid folder,uint flags,IntPtr token,out IntPtr result);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path,uint access,uint sharing,
+        IntPtr attributes,uint mode,uint flags,IntPtr template);
+    static string Downloads() {
+        Guid folder=new Guid("374DE290-123F-4565-9164-39C4925E467B");IntPtr p;
+        Marshal.ThrowExceptionForHR(SHGetKnownFolderPath(ref folder,0,IntPtr.Zero,out p));
+        try {return Marshal.PtrToStringUni(p);} finally {Marshal.FreeCoTaskMem(p);}
+    }
+    static void MarkInternet(string file) {
+        using(var h=CreateFileW(file+":Zone.Identifier",0x40000000,0,IntPtr.Zero,2,0x80,IntPtr.Zero)){
+            if(h.IsInvalid)throw new IOException("Internet zone unavailable");
+            using(var ads=new FileStream(h,FileAccess.Write))
+            using(var writer=new StreamWriter(ads,Encoding.ASCII))
+                writer.Write("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl="+GlintUri+"\r\n");
+        }
+    }
+    static string DownloadGlint(string dir) {
+        if(!Path.IsPathRooted(dir)||!Directory.Exists(dir))throw new DirectoryNotFoundException();
+        string temp=Path.Combine(dir,".glint-"+Guid.NewGuid().ToString("N")+".part");
+        System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+        var request=(System.Net.HttpWebRequest)System.Net.WebRequest.Create(GlintUri);
+        request.UserAgent="Smooth-LIZE-Setup";request.Timeout=20000;request.ReadWriteTimeout=15000;
+        request.MaximumAutomaticRedirections=5;
+        bool created=false;
+        try {
+            using(var response=(System.Net.HttpWebResponse)request.GetResponse()){
+                if(response.StatusCode!=System.Net.HttpStatusCode.OK || response.ResponseUri.Scheme!="https" ||
+                    (response.ContentLength!=-1 && response.ContentLength!=GlintLength))throw new IOException("Unexpected download");
+                using(var input=response.GetResponseStream())
+                using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
+                    created=true;
+                    var data=new byte[81920];int n;
+                    var elapsed=Stopwatch.StartNew();
+                    while((n=input.Read(data,0,data.Length))!=0){
+                        if(elapsed.Elapsed.TotalSeconds>100)throw new TimeoutException();
+                        if(output.Position+n>GlintLength)throw new IOException("Oversized file");
+                        output.Write(data,0,n);
+                    }
+                    if(output.Position!=GlintLength)throw new IOException("Incomplete download");
+                    output.Position=0;
+                    using(var sha=System.Security.Cryptography.SHA256.Create())
+                        if(BitConverter.ToString(sha.ComputeHash(output)).Replace("-","")!=GlintDigest)
+                            throw new IOException("Unexpected checksum");
+                }
+            }
+            MarkInternet(temp);
+            for(int i=0;i<100;i++){
+                string name="Glint-setup-1.1.0"+(i==0?"":" ("+i+")")+".exe";
+                string dest=Path.Combine(dir,name);
+                if(File.Exists(dest))continue;
+                File.Move(temp,dest);created=false;
+                return name;
+            }
+            throw new IOException("No free filename");
+        } finally { if(created)try{File.Delete(temp);}catch(IOException){} }
+    }
+    static string GlintStatus(Func<string> directory) {
+        try {
+            string file=DownloadGlint(directory());
+            return "ダウンロードに "+file+" を保存しました。インストールするにはファイルを開いてください。";
+        } catch(Exception) {
+            return "Glint を保存できませんでした。Smooth LIZE はインストール済みです。「全般」から再度入手できます。";
+        }
+    }
     async void Advance() {
         if(busy)return;
         bool desktop=desk.IsChecked==true;
@@ -243,8 +313,20 @@ class Setup {
             busy=true; next.IsEnabled=back.IsEnabled=cancel.IsEnabled=false;
             error.Text="";next.Content="インストール中…";
             var bar=E<ProgressBar>("Progress");bar.Visibility=Visibility.Visible;bar.IsIndeterminate=true;
-            try {await Task.Run(()=>Install(target,desktop));}
+            var opt=E<CheckBox>("GlintDownload");
+            bool getGlint=opt.IsChecked==true;
+            opt.IsEnabled=false;
+            try {
+                await Task.Run(()=>Install(target,desktop));
+                if(getGlint) {
+                    var status=E<TextBlock>("GlintStatus");
+                    status.Visibility=Visibility.Visible;
+                    next.Content="Glint を取得中…";
+                    status.Text=await Task.Run(()=>GlintStatus(Downloads));
+                }
+            }
             finally {
+                opt.IsEnabled=true;
                 bar.IsIndeterminate=false;bar.Visibility=Visibility.Collapsed;
                 busy=false;next.Content=previous==null?"インストール":"更新する";next.IsEnabled=back.IsEnabled=cancel.IsEnabled=true;
             }
@@ -297,8 +379,8 @@ class Setup {
             folder.Text=previous;folder.IsReadOnly=true;E<Button>("Browse").IsEnabled=false;
             desk.IsChecked=File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),App+".lnk"));
             E<TextBlock>("ChooseTitle").Text="Smooth LIZE 0.5.0 を更新";
-            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.6.1 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
-            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.6.1 に更新します。";
+            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.6.2 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
+            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.6.2 に更新します。";
             E<TextBlock>("DoneTitle").Text="更新完了";
         }
         trial=E<RadioButton>("Try");normal=E<RadioButton>("Run");later=E<RadioButton>("Later");
@@ -334,6 +416,12 @@ class Setup {
             using (var mutex=new Mutex(true,@"Local\SmoothLIZE.Setup."+Product,out bool unique)){
                 if(!unique){MessageBox.Show("セットアップは既に開いています。",App);return 1;}
 #if QA
+                if(args.Length==2&&args[0]=="qa-fail-glint") {
+                    Install(args[1],false);FirstSettings();
+                    string status=GlintStatus(delegate{throw new DirectoryNotFoundException();});
+                    return status.Contains("保存できません") && MsiQueryProductState(Product)==5 ? 0:1;
+                }
+                if(args.Length==2&&args[0]=="qa-glint"){DownloadGlint(args[1]);return 0;}
                 if(args.Length==2&&args[0]=="preview"){new Setup().Preview(args[1]);return 0;}
                 if(args.Length==2&&(args[0]=="install" || args[0]=="desktop")){Install(args[1],args[0]=="desktop");FirstSettings();return 0;}
 #endif

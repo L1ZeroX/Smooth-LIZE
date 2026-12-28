@@ -1,4 +1,4 @@
-// Smooth LIZE 0.6.1 - menu companion, GPL-3.0-only
+// Smooth LIZE 0.6.2 - menu companion, GPL-3.0-only
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 [assembly:System.Reflection.AssemblyTitle("Smooth LIZE Menu")]
-[assembly:System.Reflection.AssemblyVersion("0.6.1.0")]
+[assembly:System.Reflection.AssemblyVersion("0.6.2.0")]
 namespace LizeDesk {
  internal static class Tiles {
   internal static readonly string Home=Environment.GetEnvironmentVariable("SMOOTH_HOME")??
@@ -33,7 +33,7 @@ namespace LizeDesk {
     if(args[0]=="--verify"){
       var cfg=Path.Combine(Tiles.Home,"config.toml");
       if(!File.Exists(cfg)||!Look.Reload(true))return 3;
-      return Look.Active.Menu&&Look.Active.Motion&&Look.Active.Night&&Look.Active.Calm?0:4;
+      return Look.Active.Menu&&Look.Active.Expand&&Look.Active.Motion&&Look.Active.Night&&Look.Active.Calm?0:4;
     }
     int pid;if(!int.TryParse(args[0],out pid))return 2;
     using(var main=Process.GetProcessById(pid)){
@@ -47,13 +47,14 @@ namespace LizeDesk {
       var deskName=@"Local\LIZE.Desktop."+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
       Action poll=delegate{
         if(main.HasExited){t.Stop();MenuGlass.Watch(IntPtr.Zero);app.Shutdown();return;}
+        if(Look.Reload())MenuGlass.Close();
         Mutex other;
         if(Mutex.TryOpenExisting(deskName,out other)) {
             other.Dispose();
-            MenuGlass.Watch(IntPtr.Zero);
+            // The existing desktop helper paints classic menus. Only bridge new ones.
+            MenuGlass.Watch(GetShellWindow(),true);
             return;
         }
-        if(Look.Reload())MenuGlass.Close();
         MenuGlass.Watch(GetShellWindow());
       };
       Look.Reload(true);

@@ -25,6 +25,7 @@ fn selected(shell: &str) -> bool {
     read(shell, "").is_some_and(|s| s.eq_ignore_ascii_case("Glint"))
 }
 pub fn enabled() -> bool { selected(SHELL) }
+pub fn is_installed() -> bool { installed().is_some() }
 pub fn available() -> bool { installed().is_some_and(|p| owned(SHELL, &p)) }
 
 // Restore only values belonging to this installation. Delete empty keys only.

@@ -1757,6 +1757,7 @@ impl App {
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
         if matches!(what, What::Settings(Page::General)) {
             self.st.glint = smooth_platform::glint::enabled();
+            self.st.glint_installed = smooth_platform::glint::is_installed();
             self.st.glint_available = smooth_platform::glint::available();
             self.st.glint_failed = false;
         }

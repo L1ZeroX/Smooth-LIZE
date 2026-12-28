@@ -210,12 +210,19 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section("デスクトップとフォルダー");
-            let hint = if !st.glint_available { "Glint の Windows 設定で「Glint で開く」を有効にしてください" }
-                else if st.glint_failed { "変更できませんでした。Glint の Windows 設定を確認してください" }
-                else { "通常のフォルダーが対象です。Win＋E は Glint 側の設定に従います" };
-            l.switch("標準のファイルマネージャーに Glint を使う", hint, st.glint, Act::GlintDefault(!st.glint));
             l.toggle("デスクトップの右クリックメニュー", "Smooth の外観を使用。Shift を押しながら右クリックで標準表示", cfg.look.desk_menu, |c| c.look.desk_menu ^= true);
+            if cfg.look.desk_menu {
+                l.toggle("Windows 11 のメニューを自動で展開", "デスクトップで「その他のオプションを確認」を自動で開きます", cfg.look.desk_expand, |c| c.look.desk_expand ^= true);
+            }
             l.toggle("右クリックのアニメーション", "アイコンから開き、選択中の項目を浮かせます", cfg.look.desk_motion, |c| c.look.desk_motion ^= true);
+            if !st.glint_available && !st.glint_installed {
+                l.button("Glint を入手", "公式のセットアップをブラウザーで取得します", "ダウンロード", Act::Url("https://github.com/shadijhade/glint/releases/download/v1.1.0/Glint-setup.exe".into()));
+            } else {
+                let hint = if !st.glint_available { "Glint の Windows 設定で「Glint で開く」を有効にしてください" }
+                    else if st.glint_failed { "変更できませんでした。Glint の Windows 設定を確認してください" }
+                    else { "通常のフォルダーが対象です。Win＋E は Glint 側の設定に従います" };
+                l.switch("標準のファイルマネージャーに Glint を使う", hint, st.glint, Act::GlintDefault(!st.glint));
+            }
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);

@@ -77,9 +77,14 @@ namespace LizeDesk {
   static bool Desktop(IntPtr h){
     var c=Desk.Class(GetAncestor(h,2));return c=="WorkerW"||c=="Progman";
   }
-  internal static void Watch(IntPtr shell){
+  static bool externalSkin,expandEnabled;
+  internal static void Watch(IntPtr shell,bool external=false){
     if(!Look.Active.Menu||SystemParameters.HighContrast)shell=IntPtr.Zero;
-    if(owner==shell)return;
+    bool expand=shell!=IntPtr.Zero&&Look.Active.Expand;
+    if(external&&!expand)shell=IntPtr.Zero;
+    if(owner==shell&&external==externalSkin&&expandEnabled==expand)return;
+    externalSkin=external;expandEnabled=expand;
+    ModernStop();
     Close();
     if(events!=IntPtr.Zero)UnhookWinEvent(events);
     if(objects!=IntPtr.Zero)UnhookWinEvent(objects);
@@ -88,7 +93,7 @@ namespace LizeDesk {
     uint pid;GetWindowThreadProcessId(shell,out pid);if(pid==0){owner=IntPtr.Zero;return;}
     events=SetWinEventHook(6,7,IntPtr.Zero,handler,pid,0,2);
     objects=SetWinEventHook(0x8002,0x8003,IntPtr.Zero,handler,pid,0,2);
-    timer.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(Warm));
+    if(!externalSkin)timer.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(Warm));
     Desk.Log("Desktop menu "+(events!=IntPtr.Zero&&objects!=IntPtr.Zero?"ready":"unavailable"));
   }
   internal static void Close(){
@@ -102,7 +107,9 @@ namespace LizeDesk {
   }
   static void OnEvent(IntPtr hook,uint evt,IntPtr w,int obj,int child,uint tid,uint time){
     try{
-      if(w==IntPtr.Zero||owner==IntPtr.Zero||evt>=0x8000&&(obj!=0||child!=0))return;
+      if(w==IntPtr.Zero||owner==IntPtr.Zero||evt>=0x8000&&((obj!=0&&obj!=-4)||child!=0))return;
+      if(expandEnabled)ModernEvent(evt,w,tid,obj);
+      if(externalSkin||evt>=0x8000&&obj!=0)return;
       int k=live.FindIndex(s=>s.Hwnd==w);
       // A POPUPEND may accompany a sibling handoff. The still visible
       // parent never belongs to that closing sibling's lifetime.

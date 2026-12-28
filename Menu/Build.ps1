@@ -1,3 +1,4 @@
+param([switch]$TestModern)
 $ErrorActionPreference='Stop'
 Push-Location -LiteralPath $PSScriptRoot
 $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
@@ -8,6 +9,13 @@ if(!$metadata){throw 'Windows 10 SDK metadata required'}
 $refs+=@("/r:$($metadata.FullName)","/r:$fx\System.Runtime.WindowsRuntime.dll","/r:$fx\System.Runtime.InteropServices.WindowsRuntime.dll","/r:$fx\System.Numerics.dll","/r:$fx\System.Numerics.Vectors.dll","/r:$fx\System.Runtime.dll")
 $refs+="/r:$fx\Accessibility.dll"
 try {
- & "$fx\csc.exe" /nologo /platform:x64 /target:winexe /optimize+ /codepage:65001 /out:..\dist\SmoothMenu.exe @refs Host.cs View.cs Look.cs CardGlass.cs MenuGlass.cs MenuCurtain.cs
+ if($TestModern){
+  & "$fx\csc.exe" /nologo /platform:x64 /target:exe /optimize+ /codepage:65001 /main:LizeDesk.ModernTests /out:..\dist\MenuTests.exe @refs Host.cs View.cs Look.cs CardGlass.cs MenuGlass.cs MenuCurtain.cs ModernMenu.cs ModernTests.cs
+  if($LASTEXITCODE){throw "Test build failed"}
+  & ..\dist\MenuTests.exe
+  if($LASTEXITCODE){throw "Menu tests failed"}
+  return
+ }
+ & "$fx\csc.exe" /nologo /platform:x64 /target:winexe /optimize+ /codepage:65001 /out:..\dist\SmoothMenu.exe @refs Host.cs View.cs Look.cs CardGlass.cs MenuGlass.cs MenuCurtain.cs ModernMenu.cs
  if($LASTEXITCODE){throw "SmoothMenu failed"}
 } finally {Pop-Location}

@@ -183,6 +183,7 @@ pub struct Look {
     pub desk_motion: bool,
     pub desk_lift: bool,
     pub desk_menu: bool,
+    pub desk_expand: bool,
     pub desk_size: Size,
     pub desk_sweep: bool,
 }
@@ -378,6 +379,7 @@ impl Default for Look {
             desk_motion: true,
             desk_lift: true,
             desk_menu: true,
+            desk_expand: true,
             desk_size: Size::Normal,
             desk_sweep: true,
         }
@@ -422,7 +424,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { classic_start: false, start_chatgpt: true, start_claude: true, start_gemini: true, run_history: true, engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { classic_start: true, start_chatgpt: true, start_claude: false, start_gemini: false, run_history: true, engine: Engine::Google, files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -532,6 +534,7 @@ style = "calm"
 speed = "normal"
 desk_motion = true
 desk_menu = true
+desk_expand = true
 
 [bar]
 edge = "bottom"
@@ -573,6 +576,14 @@ start_gemini = false
 mod tests {
     use super::*;
     #[test]
+    fn desktop_menu_migrates_missing_keys_only() {
+        let old = Config::parse("[look]\ndesk_motion = false\n[search]\nfiles = false");
+        assert!(old.look.desk_menu && old.look.desk_expand && old.search.classic_start);
+        assert!(!old.look.desk_motion && !old.search.files);
+        let off = Config::parse("[look]\ndesk_menu = false\ndesk_expand = false\n[search]\nclassic_start = false");
+        assert!(!off.look.desk_menu && !off.look.desk_expand && !off.search.classic_start);
+    }
+    #[test]
     fn lize_fresh_profile_is_portable() {
         let cfg = Config::parse(Config::LIZE_DEFAULTS);
         assert_eq!(cfg.bar.reveal_delay(129, false, false), Some(30));
@@ -582,7 +593,7 @@ mod tests {
         assert_eq!(cfg.bar.reveal_delay(1, false, true), Some(450));
         assert_eq!(cfg.bar.order.last(), Some(&Island::ShowDesktop));
         assert!(cfg.bar.hide == Hide::Covered && cfg.bar.magnify && cfg.bar.floating_panels);
-        assert!(cfg.look.desk_menu && cfg.look.desk_motion && cfg.general.win_key);
+        assert!(cfg.look.desk_menu && cfg.look.desk_expand && cfg.look.desk_motion && cfg.general.win_key);
         assert!(cfg.search.classic_start && cfg.search.start_chatgpt && !cfg.search.start_claude && !cfg.search.start_gemini);
         assert!(cfg.bar.pins.is_none() && cfg.bar.start_pins.is_none() && cfg.general.name.is_empty());
     }

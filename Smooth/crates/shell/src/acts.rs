@@ -428,6 +428,7 @@ impl App {
             Act::GlintDefault(on) => {
                 self.st.glint_failed = !smooth_platform::glint::set_default(on);
                 self.st.glint = smooth_platform::glint::enabled();
+                self.st.glint_installed = smooth_platform::glint::is_installed();
                 self.st.glint_available = smooth_platform::glint::available();
                 self.dirty |= topic::ALL;
             }

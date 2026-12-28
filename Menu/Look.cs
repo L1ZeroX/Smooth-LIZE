@@ -64,8 +64,8 @@ namespace LizeDesk {
   static readonly string cache=Path.Combine(Tiles.Home,"smooth-menu.ini");
   static DateTime changed;
   public static Look Active=new Look();
-  static readonly string[] keys={"desk_tiles","desk_motion","desk_lift","desk_popup","desk_sweep","desk_size","desk_menu"};
-  public bool Menu=true;
+  static readonly string[] keys={"desk_tiles","desk_motion","desk_lift","desk_popup","desk_sweep","desk_size","desk_menu","desk_expand"};
+  public bool Menu=true,Expand=true;
   public bool Lift=true;
   public bool Night=true,Live=true,Wallpaper,Motion=true,TilesOn=true,Popup=true,Sweep=true,Calm=true;
   public string WallFile="";
@@ -102,6 +102,7 @@ namespace LizeDesk {
       next.TilesOn=get("desk_tiles")!="false";
       next.Lift=get("desk_lift")!="false";
       next.Menu=get("desk_menu")!="false";
+      next.Expand=get("desk_expand")!="false";
       next.Motion=get("desk_motion")!="false";next.Popup=get("desk_popup")!="false";next.Sweep=get("desk_sweep")!="false";
       double tint;
       if(Double.TryParse(get("tint"),NumberStyles.Float,CultureInfo.InvariantCulture,out tint)&&!double.IsNaN(tint))next.Tint=Math.Min(.95,Math.Max(.3,tint));

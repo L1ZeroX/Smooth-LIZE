@@ -12,6 +12,7 @@ style = "calm"
 speed = "normal"
 desk_motion = true
 desk_menu = true
+desk_expand = true
 
 [bar]
 edge = "bottom"
