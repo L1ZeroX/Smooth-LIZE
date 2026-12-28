@@ -18,9 +18,9 @@ using System.Windows.Media.Imaging;
 using Dialog=System.Windows.Forms.FolderBrowserDialog;
 [assembly:AssemblyTitle("Smooth LIZE セットアップ")]
 [assembly:AssemblyProduct("Smooth LIZE")]
-[assembly:AssemblyDescription("Smooth LIZE 0.6.2 非公式カスタム版の日本語セットアップ")]
-[assembly:AssemblyVersion("0.6.2.0")]
-[assembly:AssemblyFileVersion("0.6.2.0")]
+[assembly:AssemblyDescription("Smooth LIZE 0.6.3 非公式カスタム版の日本語セットアップ")]
+[assembly:AssemblyVersion("0.6.3.0")]
+[assembly:AssemblyFileVersion("0.6.3.0")]
 
 class Setup {
     const string M="msi.dll";
@@ -30,10 +30,10 @@ class Setup {
     [DllImport(M)] static extern int MsiSetInternalUI(int level,IntPtr wnd);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int id,ref int value,int size);
 #if QA
-    const string Product="{3AA980D0-25B4-40A7-9730-41CA2CC339AF}", App="Smooth LIZE QA 07";
+    const string Product="{47BC1C12-B186-4C90-B02D-370ECCB5C864}", App="Smooth LIZE QA 07";
     const string Upgrade="{BA1A6205-6456-4A77-A9F2-5924554344D2}", Component="{B06926CE-405C-447F-A701-B6B5EABB3CA7}";
 #else
-    const string Product="{926F7592-67BF-49DA-A434-F9E86DD7EED9}", App="Smooth LIZE";
+    const string Product="{23420849-EF85-4D7C-A73F-5D91CED83120}", App="Smooth LIZE";
     const string Upgrade="{0AA4B2DE-7C97-43AB-AA6A-FCF3D35428B1}", Component="{C9B57780-44BC-4A9B-A06B-59230D7873A2}";
 #endif
     static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -201,7 +201,7 @@ class Setup {
                 } catch(InvalidOperationException) {}
             }
             var v=FileVersionInfo.GetVersionInfo(binary);
-            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,6,2))
+            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,6,3))
                 throw new Exception("既に新しいバージョンが入っています。");
         }
         string dir=Path.Combine(Path.GetTempPath(),"SmoothLIZE-"+Guid.NewGuid().ToString("N"));
@@ -379,8 +379,8 @@ class Setup {
             folder.Text=previous;folder.IsReadOnly=true;E<Button>("Browse").IsEnabled=false;
             desk.IsChecked=File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),App+".lnk"));
             E<TextBlock>("ChooseTitle").Text="Smooth LIZE 0.5.0 を更新";
-            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.6.2 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
-            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.6.2 に更新します。";
+            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.6.3 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
+            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.6.3 に更新します。";
             E<TextBlock>("DoneTitle").Text="更新完了";
         }
         trial=E<RadioButton>("Try");normal=E<RadioButton>("Run");later=E<RadioButton>("Later");

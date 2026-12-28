@@ -1,4 +1,4 @@
-// Smooth LIZE 0.6.2 - menu companion, GPL-3.0-only
+// Smooth LIZE 0.6.3 - menu companion, GPL-3.0-only
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 [assembly:System.Reflection.AssemblyTitle("Smooth LIZE Menu")]
-[assembly:System.Reflection.AssemblyVersion("0.6.2.0")]
+[assembly:System.Reflection.AssemblyVersion("0.6.3.0")]
 namespace LizeDesk {
  internal static class Tiles {
   internal static readonly string Home=Environment.GetEnvironmentVariable("SMOOTH_HOME")??

@@ -1,4 +1,4 @@
-# Smooth LIZE 0.6.2
+# Smooth LIZE 0.6.3
 
 This independent Windows build is based on Smooth v0.6.0 at
 https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f.
@@ -22,14 +22,20 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.2-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.3-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
 in Setup is defaults.toml and matches the shell's LIZE_DEFAULTS.
 
-The menu helper is launched by smooth.exe in normal mode. It observes only
-Explorer's popup notifications for desktop menus. It exits with that instance.
+The menu helper runs alongside smooth.exe in normal mode and exits with it.
+It watches Explorer popup notifications. Direct opening also uses a low-level
+mouse hook on its own message loop. It passes through the original press and
+supplements an unmodified desktop release with Shift via SendInput. Right
+drags, other windows and injected input pass through. It installs no keyboard
+hook and stores no click history. The direct route skips swapped buttons
+and an existing per-user classic menu override. Turning the direct setting
+off removes the mouse hook and disables the XAML fallback.
 No separate startup task, account, profile backup, wallpaper or absolute
 build environment paths are required. A build on another PC may differ in bytes.
 
@@ -51,7 +57,7 @@ is for the application updater. Windows Authenticode is separate.
 Run smooth.exe --verify-package FILE to validate the local pair for that build,
 or smooth.exe --verify-release to check the latest online package without running it.
 
-## Optional integrations in 0.6.2
+## Optional integrations in 0.6.3
 
 Menu/Build.ps1 -TestModern runs isolated WPF and UI Automation tests.
 Explorer's XAML popup is scoped by process, desktop foreground, class and

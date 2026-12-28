@@ -212,7 +212,7 @@ fn rows(l: &mut List, p: Page) {
             l.section("デスクトップとフォルダー");
             l.toggle("デスクトップの右クリックメニュー", "Smooth の外観を使用。Shift を押しながら右クリックで標準表示", cfg.look.desk_menu, |c| c.look.desk_menu ^= true);
             if cfg.look.desk_menu {
-                l.toggle("Windows 11 のメニューを自動で展開", "デスクトップで「その他のオプションを確認」を自動で開きます", cfg.look.desk_expand, |c| c.look.desk_expand ^= true);
+                l.toggle("右クリックで直接 Smooth メニューを開く", "デスクトップの通常の右クリックで、すべての項目を表示します", cfg.look.desk_expand, |c| c.look.desk_expand ^= true);
             }
             l.toggle("右クリックのアニメーション", "アイコンから開き、選択中の項目を浮かせます", cfg.look.desk_motion, |c| c.look.desk_motion ^= true);
             if !st.glint_available && !st.glint_installed {

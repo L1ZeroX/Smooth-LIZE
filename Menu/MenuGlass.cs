@@ -84,6 +84,7 @@ namespace LizeDesk {
     if(external&&!expand)shell=IntPtr.Zero;
     if(owner==shell&&external==externalSkin&&expandEnabled==expand)return;
     externalSkin=external;expandEnabled=expand;
+    Direct.Stop();
     ModernStop();
     Close();
     if(events!=IntPtr.Zero)UnhookWinEvent(events);
@@ -91,6 +92,7 @@ namespace LizeDesk {
     events=objects=IntPtr.Zero;owner=shell;
     if(shell==IntPtr.Zero){if(spare!=null){spare.Dispose();spare=null;}return;}
     uint pid;GetWindowThreadProcessId(shell,out pid);if(pid==0){owner=IntPtr.Zero;return;}
+    if(expand)Direct.Start(pid);
     events=SetWinEventHook(6,7,IntPtr.Zero,handler,pid,0,2);
     objects=SetWinEventHook(0x8002,0x8003,IntPtr.Zero,handler,pid,0,2);
     if(!externalSkin)timer.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(Warm));
@@ -117,7 +119,7 @@ namespace LizeDesk {
         if(!IsWindowVisible(w)){pending.Remove(w);if(k>=0)Drop(k);}
         return;
       }
-      if(k>=0||Desk.Class(w)!="#32768"||GetAsyncKeyState(16)<0||!Desktop(Desk.GetForegroundWindow()))return;
+      if(k>=0||Desk.Class(w)!="#32768"||(GetAsyncKeyState(16)<0&&!Direct.RecentRelease)||!Desktop(Desk.GetForegroundWindow()))return;
       // Hide the initial paint at the first geometry event. This is still
       // out-of-process, so Explorer never waits for our render thread.
       Queue(w,tid);

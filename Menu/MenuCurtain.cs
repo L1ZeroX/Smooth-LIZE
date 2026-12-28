@@ -44,7 +44,7 @@ namespace LizeDesk {
 
   // A pre-created click-through window covers Explorer's initial paint until
   // the spring has filled the native rectangle. Only the wallpaper file is
-  // sampled. No screen grabs, app content, or mouse / keyboard hooks.
+  // sampled. No screen grabs or app content in this layer.
   sealed class Curtain:NativeWindow,IDisposable {
     [DllImport("user32.dll")]static extern bool UpdateLayeredWindow(IntPtr w,IntPtr dest,ref Point p,ref Size size,IntPtr src,ref Point from,uint key,ref int blend,uint flags);
     [DllImport("gdi32.dll")]static extern IntPtr CreateCompatibleDC(IntPtr dc);

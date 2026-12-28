@@ -10,12 +10,12 @@ $refs+=@("/r:$($metadata.FullName)","/r:$fx\System.Runtime.WindowsRuntime.dll","
 $refs+="/r:$fx\Accessibility.dll"
 try {
  if($TestModern){
-  & "$fx\csc.exe" /nologo /platform:x64 /target:exe /optimize+ /codepage:65001 /main:LizeDesk.ModernTests /out:..\dist\MenuTests.exe @refs Host.cs View.cs Look.cs CardGlass.cs MenuGlass.cs MenuCurtain.cs ModernMenu.cs ModernTests.cs
+  & "$fx\csc.exe" /nologo /platform:x64 /target:exe /optimize+ /codepage:65001 /define:TEST /main:LizeDesk.ModernTests /out:..\dist\MenuTests.exe @refs Host.cs View.cs Look.cs CardGlass.cs MenuGlass.cs MenuCurtain.cs ModernMenu.cs DirectMenu.cs ModernTests.cs
   if($LASTEXITCODE){throw "Test build failed"}
   & ..\dist\MenuTests.exe
   if($LASTEXITCODE){throw "Menu tests failed"}
   return
  }
- & "$fx\csc.exe" /nologo /platform:x64 /target:winexe /optimize+ /codepage:65001 /out:..\dist\SmoothMenu.exe @refs Host.cs View.cs Look.cs CardGlass.cs MenuGlass.cs MenuCurtain.cs ModernMenu.cs
+ & "$fx\csc.exe" /nologo /platform:x64 /target:winexe /optimize+ /codepage:65001 /out:..\dist\SmoothMenu.exe @refs Host.cs View.cs Look.cs CardGlass.cs MenuGlass.cs MenuCurtain.cs ModernMenu.cs DirectMenu.cs
  if($LASTEXITCODE){throw "SmoothMenu failed"}
 } finally {Pop-Location}

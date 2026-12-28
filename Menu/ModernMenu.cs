@@ -8,8 +8,8 @@ using System.Collections.Generic;
 
 namespace LizeDesk {
  internal static partial class MenuGlass {
-  // Keep Explorer responsible for command dispatch. Do not simulate keystrokes,
-  // patch the shell or modify the system-wide choice of menu.
+  // UI Automation fallback for a modern desktop menu already visible.
+  // Only request expansion. Explorer remains responsible for its commands.
   static readonly HashSet<string> ExpandLabels=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
    "その他のオプションを確認","その他のオプションを表示","その他のオプションを表示する",
    "Show more options","Weitere Optionen anzeigen","Afficher plus d’options",
@@ -58,7 +58,10 @@ namespace LizeDesk {
       if(w==modernHwnd&&(obj==0||!IsWindowVisible(w)))ModernStop();
       return;
     }
-    if(!XamlPopup(Desk.Class(w))||CancelKeys()||!OnDesktopOfShell(w,tid))return;
+    if(!XamlPopup(Desk.Class(w))||(CancelKeys()&&!Direct.RecentRelease))return;
+    // A WinEvent may have been raised by a different thread within Explorer.
+    uint source;tid=GetWindowThreadProcessId(w,out source);
+    if(tid==0||!OnDesktopOfShell(w,tid))return;
     uint pid;GetWindowThreadProcessId(owner,out pid);
     if(w==modernHwnd&&Desk.Now-modernSince<900)return;
     if(Interlocked.CompareExchange(ref probes,0,0)>=2)return;
