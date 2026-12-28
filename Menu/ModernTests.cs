@@ -44,6 +44,8 @@ namespace LizeDesk {
    Check(!MenuGlass.RetryPopup(()=>session==MenuGlass.Direct.Epoch,()=>{attempts++;return false;},ms=>MenuGlass.Direct.CancelPending())&&attempts==1,"new click cancels a waiting request");
    attempts=0;
    Check(!MenuGlass.RetryPopup(()=>true,()=>{attempts++;return false;},ms=>{})&&attempts==7,"bounded retries");
+   Check(MenuGlass.TestPressure(),"newest popup wins when 100 requests arrive while busy");
+   Check(MenuGlass.OpenMs(true)==205&&MenuGlass.OpenMs(false)==145,"menu and submenu durations");
    var events=MenuGlass.Direct.sequence;
    Check(Marshal.SizeOf(typeof(MenuGlass.Direct.Input))==40&&events.Length==3&&
      events[0].type==1&&events[0].vk==0xA0&&events[0].keyFlags==0&&
@@ -117,6 +119,21 @@ namespace LizeDesk {
      MenuGlass.Direct.CancelPending();
      await Task.Delay(150);
      Check(invoked==5&&noise==0,"cancelled click did not expand");
+     var oldArea=box;oldArea.L+=5;oldArea.R+=5;
+     Check(!await Task.Run(()=>MenuGlass.ExpandPopup(hwnd,pid,oldArea,()=>true)),"moving popup cannot invoke a stale command");
+     more.IsEnabled=false;
+     for(int clickNo=0;clickNo<50;clickNo++) {
+       MenuGlass.TestRelease(hwnd,box);
+       MenuGlass.TestShowEvent(hwnd);
+       if(clickNo%3==0)await Task.Delay(8);
+     }
+     MenuGlass.TestRelease(hwnd,box);
+     more.IsEnabled=true;
+     MenuGlass.TestShowEvent(hwnd);
+     for(int i=0;i<35&&invoked==5;i++)await Task.Delay(20);
+     Check(invoked==6&&noise==0,"50 rapid reopen events followed by one valid final request");
+     await Task.Delay(1050);
+     Check(invoked==6&&noise==0,"no delayed second request after rapid reopen");
      app.Shutdown(0);
     }catch(Exception ex){Console.Error.WriteLine(ex.ToString());app.Shutdown(1);}
    };

@@ -1678,17 +1678,20 @@ impl App {
         let bar = &self.st.cfg.bar;
         let depth = self.depth(s)?;
         if !bar.reveals(depth) { return None; }
-        if !bar.chat_guard || bar.edge != smooth_core::config::Edge::Bottom { return Some(30); }
+        if bar.edge != smooth_core::config::Edge::Bottom || (!bar.chat_guard && bar.edge_apps.is_empty()) { return Some(30); }
+        let exe = self.edge_exe(s);
+        let player = bar.protects(exe);
+        if !bar.chat_guard && !player {return Some(30);}
         let editing = unsafe {
             if GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0 { return None; }
             let mut info = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
-            GetCursorInfo(&mut info).is_ok() && LoadCursorW(None, IDC_IBEAM).ok() == Some(info.hCursor)
+            !player && bar.chat_guard && GetCursorInfo(&mut info).is_ok() && LoadCursorW(None, IDC_IBEAM).ok() == Some(info.hCursor)
         };
-        bar.reveal_delay(depth, self.chat_at(s), editing)
+        bar.control_delay(depth, is_chat_client(exe), editing, player)
     }
     // Use the process under the pointer, even on another monitor. The last
     // two rows are our input strip, so sample just inside it. No content access.
-    fn chat_at(&self, s: &Overlay) -> bool {
+    fn edge_exe(&self, s: &Overlay) -> &str {
         let (x,y) = self.pointer();
         let pt = windows::Win32::Foundation::POINT { x, y: y.min(s.m.y+s.m.h-5) };
         let root = unsafe { util::id(GetAncestor(WindowFromPoint(pt), GA_ROOT)) };
@@ -1696,13 +1699,16 @@ impl App {
             let front = wins::foreground();
             self.st.wins.iter().find(|w| w.monitor == s.m.id && w.hwnd == front)
         });
-        app.is_some_and(|w| is_chat_client(&w.exe))
+        app.map_or("", |w| w.exe.as_str())
     }
     fn near(&self, s: &Overlay) -> bool {
         let Some(depth) = self.depth(s) else { return false };
         let bar = &self.st.cfg.bar;
-        if bar.chat_guard && bar.edge == smooth_core::config::Edge::Bottom && self.chat_at(s) {
-            return (depth as f32) <= 54.*s.scale;
+        if bar.edge == smooth_core::config::Edge::Bottom && (bar.chat_guard || !bar.edge_apps.is_empty()) {
+            let exe = self.edge_exe(s);
+            if (bar.chat_guard && is_chat_client(exe)) || bar.protects(exe) {
+                return (depth as f32) <= 54.*s.scale;
+            }
         }
         (depth as f32) < (80.0 * s.scale).max(bar.reveal_px as f32 + 12.0)
     }
@@ -1760,6 +1766,8 @@ impl App {
             self.st.glint_installed = smooth_platform::glint::is_installed();
             self.st.glint_available = smooth_platform::glint::available();
             self.st.glint_failed = false;
+            self.st.glint_ja = smooth_platform::glint::japanese();
+            self.st.glint_custom = smooth_platform::glint::other_language();
         }
         self.clear_tray_menu();
         self.close_menu();
@@ -2295,7 +2303,7 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
-        } else if was.bar.reveal_px != now.bar.reveal_px || was.bar.chat_guard != now.bar.chat_guard || was.bar.chat_delay_ms != now.bar.chat_delay_ms {
+        } else if was.bar.reveal_px != now.bar.reveal_px || was.bar.chat_guard != now.bar.chat_guard || was.bar.chat_delay_ms != now.bar.chat_delay_ms || was.bar.edge_apps != now.bar.edge_apps {
             self.reveal_target = None;
             self.cancel(Tick::Reveal);
             self.aside();

@@ -425,6 +425,19 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::GlintJapanese(on) => {
+                match smooth_platform::glint::set_japanese(on) {
+                    Ok(()) => self.say("Glint の表示言語", "トレイから Glint を終了し、スタートから開き直してください。"),
+                    Err(e) => self.say("Glint の表示言語", e),
+                }
+                self.st.glint_ja = smooth_platform::glint::japanese();
+                self.st.glint_custom = smooth_platform::glint::other_language();
+                self.dirty |= topic::ALL;
+            }
+            Act::EdgeAppList => {
+                self.st.edge_app_list = !self.st.edge_app_list;
+                self.dirty |= topic::ALL;
+            }
             Act::GlintDefault(on) => {
                 self.st.glint_failed = !smooth_platform::glint::set_default(on);
                 self.st.glint = smooth_platform::glint::enabled();

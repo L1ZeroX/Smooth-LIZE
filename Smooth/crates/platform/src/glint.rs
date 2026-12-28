@@ -140,3 +140,102 @@ mod tests {
         crate::util::reg_delete_tree(HKEY_CURRENT_USER,&root);
     }
 }
+
+// Glint's external gettext catalog loader requires a supported locale filename.
+// Use the single-form zh-CN stem for Japanese. Never replace a custom override.
+const JA: &[u8] = include_bytes!("glint-ja.po");
+const LANGUAGE: &str = "GLINT_LANGUAGE";
+const USER_ENV: &str = "Environment";
+
+fn japanese_path() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+        .join("Glint-JA").join("Smooth-LIZE-1.1.0").join("zh-CN.po"))
+}
+fn our_choice(key: &str, path: &std::path::Path) -> bool {
+    read(key, LANGUAGE).is_some_and(|s| s.eq_ignore_ascii_case(&path.to_string_lossy()))
+}
+pub fn japanese() -> bool {
+    japanese_path().is_some_and(|p| our_choice(USER_ENV, &p) && p.is_file())
+}
+pub fn other_language() -> bool {
+    read(USER_ENV, LANGUAGE).is_some() && !japanese_path().is_some_and(|p| our_choice(USER_ENV,&p))
+}
+fn select_catalog(key: &str, path: &std::path::Path, on: bool) -> Result<(), &'static str> {
+    use std::fs;
+    use std::io::Write;
+    const IN_USE: &str = "別の言語設定があるため、そのままにしました。";
+    const DISK: &str = "翻訳ファイルを保存できませんでした。";
+    const SETTINGS: &str = "ユーザーの言語設定を変更できませんでした。";
+    if crate::util::reg_bytes(HKEY_CURRENT_USER, key, LANGUAGE).is_some() && !our_choice(key,path) {
+        return Err(IN_USE);
+    }
+    if on {
+        fs::create_dir_all(path.parent().ok_or(DISK)?).map_err(|_| DISK)?;
+        match fs::OpenOptions::new().write(true).create_new(true).open(path) {
+            Ok(mut out) => {
+                if out.write_all(JA).and_then(|_| out.sync_all()).is_err() {
+                    drop(out);
+                    let _ = fs::remove_file(path);
+                    return Err(DISK);
+                }
+            }
+            Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists => {
+                if fs::metadata(path).map_err(|_| DISK)?.len()!=JA.len() as u64 || fs::read(path).map_err(|_| DISK)?!=JA {
+                    return Err("同じ場所に別の翻訳ファイルがあります。上書きしませんでした。");
+                }
+            }
+            Err(_) => return Err(DISK),
+        }
+        if read(key,LANGUAGE).is_some() && !our_choice(key,path) {return Err(IN_USE);}
+        reg_set_text(HKEY_CURRENT_USER,key,LANGUAGE,path.to_str().ok_or(DISK)?).map_err(|_| SETTINGS)?;
+        if !our_choice(key,path) {return Err(SETTINGS);}
+    } else if our_choice(key,path) {
+        reg_delete(HKEY_CURRENT_USER,key,LANGUAGE);
+        if read(key,LANGUAGE).is_some() {return Err(SETTINGS);}
+    }
+    Ok(())
+}
+pub fn set_japanese(on: bool) -> Result<(), &'static str> {
+    use windows::core::w;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    if on && !is_installed() {return Err("先に Glint をインストールしてください。");}
+    select_catalog(USER_ENV, &japanese_path().ok_or("翻訳の保存先が見つかりません。")?, on)?;
+    // Notify Explorer in the background. Do not close any Glint windows.
+    std::thread::spawn(|| unsafe {
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0),
+            LPARAM(w!("Environment").as_ptr() as isize), SMTO_ABORTIFHUNG, 300, None);
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod japanese_tests {
+    use super::*;
+    #[test]
+    fn isolated_catalog_round_trip() {
+        let id = format!("Smooth-Glint-JA-{}-{}", std::process::id(),crate::util::local_now());
+        let key = format!(r"Software\Smooth\{id}");
+        let dir = std::env::temp_dir().join(&id);
+        let path = dir.join("zh-CN.po");
+        assert!(!path.exists() && read(&key,LANGUAGE).is_none());
+        select_catalog(&key,&path,true).unwrap();
+        assert!(our_choice(&key,&path));
+        assert_eq!(std::fs::read(&path).unwrap(),JA);
+        let text=std::str::from_utf8(JA).unwrap();
+        assert_eq!(text.matches("\nmsgid ").count(),4727);
+        assert!(text.contains("Win+EでGlintを開く"));
+        select_catalog(&key,&path,true).unwrap();
+        select_catalog(&key,&path,false).unwrap();
+        assert_eq!(read(&key,LANGUAGE),None);
+        reg_set_text(HKEY_CURRENT_USER,&key,LANGUAGE,"other.po").unwrap();
+        for on in [true,false] {assert!(select_catalog(&key,&path,on).is_err());}
+        assert_eq!(read(&key,LANGUAGE).as_deref(),Some("other.po"));
+        crate::util::reg_delete_tree(HKEY_CURRENT_USER,&key);
+        std::fs::write(&path,b"mine").unwrap();
+        assert!(select_catalog(&key,&path,true).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(),b"mine");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+}

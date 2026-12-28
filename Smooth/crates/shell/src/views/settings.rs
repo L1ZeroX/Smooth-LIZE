@@ -223,6 +223,11 @@ fn rows(l: &mut List, p: Page) {
                     else { "通常のフォルダーが対象です。Win＋E は Glint 側の設定に従います" };
                 l.switch("標準のファイルマネージャーに Glint を使う", hint, st.glint, Act::GlintDefault(!st.glint));
             }
+            if st.glint_custom {
+                l.note("Glint は設定済みの言語ファイルを使います。");
+            } else if st.glint_installed || st.glint_ja {
+                l.switch("Glint を日本語で表示", "変更後はトレイから Glint を終了し、スタートから開き直してください", st.glint_ja, Act::GlintJapanese(!st.glint_ja));
+            }
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
@@ -299,8 +304,30 @@ fn rows(l: &mut List, p: Page) {
                     l.toggle(super::classic::label("Protect chat input", "チャット入力を優先"),
                         super::classic::label("In chat apps, pause at the bottom edge", "Discord などでは下端 2 px で待つと表示"),
                         cfg.bar.chat_guard, |c| c.bar.chat_guard ^= true);
-                    if cfg.bar.chat_guard {
-                        let title = super::classic::label("Chat reveal delay", "チャット時の待ち時間");
+                    let spotify=cfg.bar.protects("Spotify.exe");
+                    l.switch("Spotify の操作を優先", "再生バーの上では開かず、画面の下端 2 px で待つと表示", spotify,
+                        Act::Set(Rc::new(move |c| c.bar.protect("Spotify.exe", !spotify))));
+                    l.button("アプリごとに操作を優先", "ほかの再生アプリや起動中のアプリも選べます",
+                        if st.edge_app_list {"閉じる"} else {"アプリを選ぶ"},Act::EdgeAppList);
+                    if st.edge_app_list {
+                        let mut apps=std::collections::BTreeMap::new();
+                        for &(exe,title) in Bar::PLAYERS {
+                            apps.insert(exe.to_ascii_lowercase(),(exe,title));
+                        }
+                        for path in cfg.bar.edge_apps.iter().map(String::as_str).chain(st.wins.iter().map(|w|w.exe.as_str())) {
+                            if let Some(exe)=Bar::edge_name(path) {
+                                apps.entry(exe.to_ascii_lowercase()).or_insert((exe,&exe[..exe.len()-4]));
+                            }
+                        }
+                        apps.remove("spotify.exe");
+                        l.note("オンにしたアプリは、下端で待ったときだけバーを表示します。ブラウザーは全タブが対象です。");
+                        for (key,(exe,title)) in apps {
+                            let on=cfg.bar.protects(exe);
+                            l.switch(title,exe,on,Act::Set(Rc::new(move |c|c.bar.protect(&key,!on))));
+                        }
+                    }
+                    if cfg.bar.chat_guard || !cfg.bar.edge_apps.is_empty() {
+                        let title = super::classic::label("Edge delay", "下端での待ち時間");
                         if let Some(q) = l.row(title, "", 270.0) {
                             let slider = rect(q.right()-266., q.cy()-14., 170., 28.);
                             l.ui.slider(slider, (cfg.bar.chat_delay_ms - 100) as f32 / 900., None, title, Slide::ChatDelay);

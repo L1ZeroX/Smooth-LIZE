@@ -40,8 +40,27 @@ namespace LizeDesk {
     return window==seen&&epoch==previous&&(running||requested);
   }
   static int probes;
+  static DispatcherTimer recovery;
+  static Action newestProbe;
+  // There are at most two in-flight UIA calls. Keep only the newest waiting
+  // window when a burst of clicks outpaces a slow provider.
+  static void StartProbe(Action probe){
+    if(Volatile.Read(ref probes)>=2){newestProbe=probe;return;}
+    newestProbe=null;
+    probe();
+  }
+  static void DrainProbe(){
+    Action latest=newestProbe;
+    if(latest!=null)StartProbe(latest);
+  }
+  static void StopRecovery(){
+    if(recovery!=null){recovery.Stop();recovery=null;}
+  }
+  static void CancelExpansion(){
+    Direct.CancelPending();StopRecovery();ModernStop();
+  }
   static void ModernStop() {
-    Interlocked.Increment(ref modernGeneration);modernHwnd=IntPtr.Zero;
+    Interlocked.Increment(ref modernGeneration);modernHwnd=IntPtr.Zero;newestProbe=null;probing=invoked=false;
   }
   static bool IsShellPopup(IntPtr w){
 #if TEST
@@ -51,6 +70,22 @@ namespace LizeDesk {
 #endif
   }
 #if TEST
+  internal static bool TestPressure() {
+    if(Volatile.Read(ref probes)!=0)return false;
+    int executed=0;
+    try{
+      Interlocked.Exchange(ref probes,2);
+      for(int i=1;i<=100;i++){
+        int tag=i;
+        StartProbe(delegate{executed+=tag;});
+      }
+      if(executed!=0)return false;
+      Interlocked.Exchange(ref probes,0);
+      DrainProbe();DrainProbe();
+      return executed==100;
+    }finally{Interlocked.Exchange(ref probes,0);newestProbe=null;}
+  }
+  internal static void TestShowEvent(IntPtr w){ModernEvent(0x8002,w,0,0);}
   // Use only the test process's WPF fixture. No changes to Explorer.
   internal static void TestRelease(IntPtr window,Box b){
     uint pid;GetWindowThreadProcessId(window,out pid);
@@ -73,9 +108,19 @@ namespace LizeDesk {
     IntPtr parent=GetWindow(w,4); // GW_OWNER
     return parent!=IntPtr.Zero&&Desktop(parent);
   }
+  static bool Pressed(int key){
+#if TEST
+    return false;
+#else
+    return GetAsyncKeyState(key)<0;
+#endif
+  }
   static bool CancelKeys() {
-    return GetAsyncKeyState(16)<0||GetAsyncKeyState(27)<0||GetAsyncKeyState(1)<0||
-     GetAsyncKeyState(17)<0||GetAsyncKeyState(18)<0||GetAsyncKeyState(91)<0||GetAsyncKeyState(92)<0;
+    return Pressed(16)||Pressed(27)||Pressed(1)||
+     Pressed(17)||Pressed(18)||Pressed(91)||Pressed(92);
+  }
+  internal static bool SameBounds(Box a,Box b){
+    return a.L==b.L&&a.T==b.T&&a.R==b.R&&a.B==b.B;
   }
   internal static bool NearClick(Box b,int x,int y){
     return b.W>=105&&b.W<=1800&&b.H>=65&&b.H<=6000&&
@@ -85,16 +130,21 @@ namespace LizeDesk {
   // Only run after an unmodified click in the desktop view. No idle polling.
   static void RecoverAfterClick(uint pid,int x,int y,int epoch){
     long until=Desk.Now+1100;
-    timer.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{
+    timer.Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate{
      if(epoch!=Direct.Epoch||!expandEnabled||Desk.Now>until)return;
-     var wait=new DispatcherTimer(DispatcherPriority.Background);
-     int[] intervals={55,100,220,450};
+     StopRecovery();
+     var wait=new DispatcherTimer(DispatcherPriority.Input);
+     recovery=wait;
+     int[] intervals={16,50,125,240,420};
      int index=0;
      wait.Interval=TimeSpan.FromMilliseconds(intervals[0]);
      wait.Tick+=delegate{
       wait.Stop();
       try{
-       if(!expandEnabled||epoch!=Direct.Epoch||Desk.Now>until||CancelKeys())return;
+       if(wait!=recovery)return;
+       recovery=null;
+       if(!expandEnabled||epoch!=Direct.Epoch||Desk.Now>until)return;
+       if(CancelKeys()&&!Direct.RecentRelease)return;
        uint shell;
        if(owner==IntPtr.Zero||GetWindowThreadProcessId(owner,out shell)==0||shell!=pid)return;
        IntPtr candidate=IntPtr.Zero;
@@ -111,7 +161,7 @@ namespace LizeDesk {
         ModernEvent(0x8002,candidate,0,0);
         if(modernHwnd==candidate&&modernEpoch==epoch&&invoked)return;
        }
-       if(++index<intervals.Length){wait.Interval=TimeSpan.FromMilliseconds(intervals[index]);wait.Start();}
+       if(++index<intervals.Length&&epoch==Direct.Epoch){recovery=wait;wait.Interval=TimeSpan.FromMilliseconds(intervals[index]);wait.Start();}
       }catch(Exception){} // No synthetic click or command when the shell is changing.
      };
      wait.Start();
@@ -133,7 +183,7 @@ namespace LizeDesk {
   // are off that thread and scoped to the single popup, never the desktop tree.
   static void ModernEvent(uint evt,IntPtr w,uint tid,int obj){
     if(evt==7||evt==0x8003){
-      if(w==modernHwnd&&(obj==0||!IsWindowVisible(w)))ModernStop();
+      if(w==modernHwnd&&!IsWindowVisible(w))ModernStop();
       return;
     }
     if(!IsShellPopup(w)||(CancelKeys()&&!Direct.RecentRelease))return;
@@ -143,17 +193,22 @@ namespace LizeDesk {
     if(tid==0||source!=pid||pid==0||!OnDesktop(w,pid))return;
     int epoch=Direct.Epoch;
     if(Busy(modernHwnd,modernEpoch,w,epoch,probing,invoked))return;
-    if(Interlocked.CompareExchange(ref probes,0,0)>=2)return;
+    if(Pressed(2))return;
     modernHwnd=w;modernEpoch=epoch;probing=true;invoked=false;
     int ticket=Interlocked.Increment(ref modernGeneration);
     long limit=Desk.Now+1250;
-    Interlocked.Increment(ref probes);
-    ThreadPool.QueueUserWorkItem(delegate {
+    StartProbe(delegate{
+     if(ticket!=modernGeneration||epoch!=Direct.Epoch||Desk.Now>limit){
+      if(ticket==modernGeneration)ModernStop();
+      return;
+     }
+     Interlocked.Increment(ref probes);
+     ThreadPool.QueueUserWorkItem(delegate {
      bool requested=false;
      try {
       Func<bool> current=delegate{
        return Volatile.Read(ref modernGeneration)==ticket&&epoch==Direct.Epoch&&Desk.Now<=limit&&
-         GetAsyncKeyState(27)>=0&&GetAsyncKeyState(1)>=0;
+         !Pressed(27)&&!Pressed(1);
       };
       Func<bool> live=delegate{
        uint process;
@@ -164,14 +219,22 @@ namespace LizeDesk {
        if(!live())return false;
        Box b;if(!GetWindowRect(w,out b)||b.W<105||b.H<65||b.W>1800||b.H>6000)return false;
        return ExpandPopup(w,pid,b,live);
-      },Thread.Sleep);
+      },delegate(int delay){
+       // Obsolete retries should not occupy a slot for the entire backoff.
+       for(int left=delay;left>0&&current();left-=12)Thread.Sleep(Math.Min(12,left));
+      });
      }catch(Exception){ /* Leave unrecognized windows alone. */ }
      finally{
       Interlocked.Decrement(ref probes);
       timer.Dispatcher.BeginInvoke(new Action(delegate{
-       if(Volatile.Read(ref modernGeneration)==ticket){probing=false;invoked=requested;}
+       if(Volatile.Read(ref modernGeneration)==ticket){
+        probing=false;invoked=requested;
+        if(requested&&epoch==Direct.Epoch)StopRecovery();
+       }
+       DrainProbe();
       }));
      }
+     });
     });
   }
 
@@ -191,19 +254,24 @@ namespace LizeDesk {
   internal static bool ExpandPopup(IntPtr w,uint pid,Box box,Func<bool> live){
    var root=AutomationElement.FromHandle(w);
    if(root==null||root.Current.ProcessId!=pid||!live())return false;
-   var items=root.FindAll(TreeScope.Descendants,new OrCondition(
+   // Read properties in one provider visit instead of round trips per row.
+   var cache=new CacheRequest{TreeScope=TreeScope.Element};
+   cache.Add(AutomationElement.NameProperty);
+   AutomationElementCollection items;
+   using(cache.Activate())items=root.FindAll(TreeScope.Descendants,new OrCondition(
     new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.MenuItem),
     new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button)));
    if(items.Count>120)return false;
-   InvokePattern hit=null;
+   InvokePattern hit=null;AutomationElement row=null;
    for(int n=items.Count-1;n>=0;n--){
+    if(!IsMore(items[n].Cached.Name))continue;
     if(!live())return false;
-    var candidate=MatchItem(items[n],pid,box);
-    if(candidate!=null){if(hit!=null)return false;hit=candidate;}
+    if(row!=null)return false;
+    row=items[n];
    }
    // Some XAML islands expose their children through the owning tree, but
    // still report the row at its screen coordinates. Never click a coordinate.
-   if(hit==null && live()){
+   if(row==null && live()){
     foreach(int depth in new[]{24,40,65}){
      if(box.H<=depth||!live())break;
      int px=box.L+box.W/2,py=box.B-depth;
@@ -212,12 +280,17 @@ namespace LizeDesk {
      for(int i=0;node!=null&&i<4&&live();i++){
       if(node.Current.ProcessId!=pid)break;
       hit=MatchItem(node,pid,box);
-      if(hit!=null)break;
+      if(hit!=null){row=node;break;}
       node=TreeWalker.ControlViewWalker.GetParent(node);
      }
      if(hit!=null)break;
     }
    }
+   if(row==null||!live())return false;
+   // A reused HWND can describe another menu by the time UIA responds.
+   Box now;
+   if(!GetWindowRect(w,out now)||!SameBounds(now,box))return false;
+   hit=MatchItem(row,pid,now);
    if(hit==null||!live())return false;
    // After Invoke returns, the original XAML object may already be gone.
    // Never retry an ambiguous invocation.

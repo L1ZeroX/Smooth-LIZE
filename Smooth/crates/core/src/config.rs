@@ -203,6 +203,8 @@ pub struct Bar {
     pub reveal_px: i32,
     pub chat_guard: bool,
     pub chat_delay_ms: u64,
+    /// Executable basenames whose bottom controls should remain clickable.
+    pub edge_apps: Vec<String>,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
@@ -252,6 +254,31 @@ impl Bar {
     }
     pub fn reveals(&self, depth: i32) -> bool {
         (1..=self.reveal_px).contains(&depth)
+    }
+    pub const PLAYERS: &'static [(&'static str,&'static str)] = &[
+        ("Spotify.exe","Spotify"), ("AppleMusic.exe","Apple Music"), ("Music.UI.exe","メディア プレーヤー"),
+        ("Microsoft.Media.Player.exe","Windows メディア プレーヤー"), ("wmplayer.exe","Windows Media Player Legacy"),
+        ("vlc.exe","VLC"), ("mpv.exe","mpv"), ("foobar2000.exe","foobar2000"), ("MusicBee.exe","MusicBee"),
+        ("iTunes.exe","iTunes"), ("AIMP.exe","AIMP"), ("PotPlayerMini64.exe","PotPlayer"),
+    ];
+    pub fn edge_name(path: &str) -> Option<&str> {
+        let name = path.rsplit(['/', '\\']).next()?;
+        (name.len() > 4 && name.get(name.len()-4..).is_some_and(|s|s.eq_ignore_ascii_case(".exe"))).then_some(name)
+    }
+    pub fn protects(&self, path: &str) -> bool {
+        Self::edge_name(path).is_some_and(|name| self.edge_apps.iter().any(|s|s.eq_ignore_ascii_case(name)))
+    }
+    pub fn protect(&mut self, path: &str, enable: bool) {
+        if let Some(name) = Self::edge_name(path) {
+            self.edge_apps.retain(|s| !s.eq_ignore_ascii_case(name));
+            if enable {self.edge_apps.push(name.to_owned());}
+        }
+    }
+    pub fn control_delay(&self, depth: i32, chat: bool, editing: bool, player: bool) -> Option<u64> {
+        if player && self.edge == Edge::Bottom {
+            return (self.reveals(depth) && depth <= 2).then_some(self.chat_delay_ms);
+        }
+        self.reveal_delay(depth,chat,editing)
     }
     pub fn reveal_delay(&self, depth: i32, chat: bool, editing: bool) -> Option<u64> {
         if !self.reveals(depth) { return None; }
@@ -398,6 +425,7 @@ impl Default for Bar {
             reveal_px: 6,
             chat_guard: true,
             chat_delay_ms: 350,
+            edge_apps: Bar::PLAYERS.iter().map(|(exe,_)| String::from(*exe)).collect(),
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
@@ -596,6 +624,29 @@ mod tests {
         assert!(cfg.look.desk_menu && cfg.look.desk_expand && cfg.look.desk_motion && cfg.general.win_key);
         assert!(cfg.search.classic_start && cfg.search.start_chatgpt && !cfg.search.start_claude && !cfg.search.start_gemini);
         assert!(cfg.bar.pins.is_none() && cfg.bar.start_pins.is_none() && cfg.general.name.is_empty());
+    }
+    #[test]
+    fn protect_players_without_hiding_music_or_icons() {
+        let mut cfg = Config::parse("[bar]\nreveal_px = 129\nchat_delay_ms = 450\nchat_guard = false");
+        let bar=&mut cfg.bar;
+        assert!(bar.protects(r"D:\Music\SPOTIFY.EXE") && bar.protects("vlc.exe"));
+        assert!(!bar.protects(r"C:\Spotify.exe\player.exe") && !bar.protects("SpotifyHelper.exe"));
+        for d in 3..=129 {assert_eq!(bar.control_delay(d,false,false,true),None);}
+        for d in 1..=2 {assert_eq!(bar.control_delay(d,false,false,true),Some(450));}
+        assert_eq!(bar.control_delay(57,false,false,false),Some(30));
+        bar.protect("spotify.exe",false);
+        assert!(!bar.protects("Spotify.exe"));
+        bar.protect(r"C:\Tools\My Music.exe",true);
+        bar.protect("my music.exe",true);
+        assert_eq!(bar.edge_apps.iter().filter(|s|s.eq_ignore_ascii_case("My Music.exe")).count(),1);
+        assert!(bar.edge_apps.iter().all(|s| !s.contains('\\')));
+        let saved=Config::parse(&toml::to_string(&cfg).unwrap());
+        assert!(saved.bar.protects("My Music.exe"));
+        assert!(!saved.bar.protects("Spotify.exe"));
+        assert_eq!(cfg.bar.hidden_apps,saved.bar.hidden_apps);
+        assert!(saved.home.media);
+        cfg.bar.edge=Edge::Top;
+        assert_eq!(cfg.bar.control_delay(57,false,false,true),Some(30));
     }
     #[test]
     fn chat_input_keeps_the_full_distance_for_other_apps() {
