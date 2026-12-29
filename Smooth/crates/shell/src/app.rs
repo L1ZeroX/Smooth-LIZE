@@ -38,6 +38,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Tick {
     Minute,
     Second,
+    InputLanguage,
     Stats,
     /// Something the pill shows has run out.
     Pill,
@@ -451,6 +452,7 @@ impl App {
     fn settle(&mut self) -> Option<Instant> {
         if self.dirty != 0 {
             self.aside();
+            if !self.waiting(Tick::InputLanguage) { self.sync_input_language(); }
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
         }
@@ -564,6 +566,7 @@ impl App {
 
     fn tick(&mut self, t: Tick) {
         match t {
+            Tick::InputLanguage => self.sync_input_language(),
             Tick::Minute => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::CLOCK | topic::AGENDA | topic::LIMITS;
@@ -943,8 +946,26 @@ impl App {
             self.after(Tick::Hop, time.as_millis() as u64 + 40);
         }
     }
+    // A layout may change without a focus event. Stop sampling when no status bar is visible.
+    fn sync_input_language(&mut self) {
+        if !self.visible || self.game || !self.st.cfg.bar.input_language
+            || !self.st.cfg.bar.order.contains(&Island::Status) || !self.screens.iter().any(|s| s.side == Side::Here)
+        {
+            self.cancel(Tick::InputLanguage);
+            return;
+        }
+        if let Some(id) = util::foreground_language() {
+            if id != self.st.keyboard.0 {
+                self.st.keyboard = (id, util::keyboard_label(id));
+                self.dirty |= topic::CLOCK;
+            }
+        }
+        self.after(Tick::InputLanguage, 350);
+    }
+
     /// Another window came to the front.
     fn activated(&mut self) {
+        self.sync_input_language();
         let h = wins::root_owner(wins::foreground());
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;

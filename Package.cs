@@ -1,4 +1,4 @@
-// Smooth LIZE 0.6.7 packaging, 2026-12-27. GPL-3.0-only.
+// Smooth LIZE 0.6.8 packaging, 2026-12-27. GPL-3.0-only.
 // Creates a per-user MSI using the Windows Installer SDK that's part of Windows.
 // Tables are ASCII. The user-selected path is passed via MsiInstallProductW.
 using System;
@@ -41,9 +41,9 @@ class Package {
     }
     static void Build(string[] args) {
         bool test=args.Contains("test");
-        string tag=test?"Smooth LIZE QA 07":"Smooth LIZE";
-        string app=test?"SmoothLIZE.Test07":"SmoothLIZE";
-        string product=test?"{CA1C482D-6FD6-4747-BCD5-8D3485BE77CC}":"{96B9C9CA-AC0B-445F-97EB-F99F8AAE108F}";
+        string tag=test?"Smooth LIZE QA 08":"Smooth LIZE";
+        string app=test?"SmoothLIZE.Test08":"SmoothLIZE";
+        string product=test?"{83F6AFBB-A68B-4748-8653-11A2BE84E6E0}":"{7302CF95-3170-4AE1-8A79-33929643FA9F}";
         string upgrade=test?"{BA1A6205-6456-4A77-A9F2-5924554344D2}":"{0AA4B2DE-7C97-43AB-AA6A-FCF3D35428B1}";
         string name=test?"qa.msi":"SmoothLIZE.msi";
         Check(MsiOpenDatabase(Path.GetFullPath(name),new IntPtr(3),out db),"create database");
@@ -56,11 +56,11 @@ class Package {
             n(14,500);n(15,10);s(18,"Smooth LIZE Setup");n(19,2);
             Check(MsiSummaryInfoPersist(info),"summary save");MsiCloseHandle(info);
             Table("Property|Value","s72|l0","Property|Property",
-                "ProductCode|"+product,"ProductLanguage|1041","ProductName|"+tag,"ProductVersion|0.6.7","UpgradeCode|"+upgrade,
+                "ProductCode|"+product,"ProductLanguage|1041","ProductName|"+tag,"ProductVersion|0.6.8","UpgradeCode|"+upgrade,
                 "Manufacturer|Smooth LIZE contributors","ARPPRODUCTICON|SmoothIcon","ARPNOMODIFY|1","ARPNOREPAIR|1",
                 "SecureCustomProperties|OLDJA","MSIRESTARTMANAGERCONTROL|Disable","ARPCOMMENTS|Independent customized build of Smooth for Windows 11. GPL-3.0-only.");
             Table("UpgradeCode|VersionMin|VersionMax|Language|Attributes|Remove|ActionProperty","s38|S20|S20|S255|i4|S255|s72",
-                "Upgrade|UpgradeCode|VersionMin|VersionMax|Language|Attributes",upgrade+"|0.5.0|0.6.7||256||OLDJA");
+                "Upgrade|UpgradeCode|VersionMin|VersionMax|Language|Attributes",upgrade+"|0.5.0|0.6.8||256||OLDJA");
             Table("Condition|Description","s255|l255","LaunchCondition|Condition",
                 "Installed OR (VersionNT64 AND NOT ALLUSERS)|Use the per-user setup on Windows 11 x64.");
             Table("Directory|Directory_Parent|DefaultDir","s72|S72|l255","Directory|Directory",
@@ -81,11 +81,11 @@ class Package {
                 "Smooth||"+tag+"||1|1|INSTALLFOLDER|0");
             Table("Feature_|Component_","s38|s72","FeatureComponents|Feature_|Component_","Smooth|Main","Smooth|Desktop");
             Table("File|Component_|FileName|FileSize|Version|Language|Attributes|Sequence","s72|s72|l255|i4|S72|S20|I2|i4","File|File",
-                "SmoothApp|Main|smooth.exe|"+Size("smooth.exe")+"|0.6.7.0||512|1",
+                "SmoothApp|Main|smooth.exe|"+Size("smooth.exe")+"|0.6.8.0||512|1",
                 "License|Main|LICENSE.txt|"+Size("LICENSE.txt")+"|||512|2",
                 "Guide|Main|Readme.txt|"+Size("Readme.txt")+"|||512|3",
                 "Source|Main|source.zip|"+Size("source.zip")+"|||512|4",
-                "MenuApp|Main|SMLMENU.EXE~SmoothMenu.exe|"+Size("SmoothMenu.exe")+"|0.6.7.0||512|5");
+                "MenuApp|Main|SMLMENU.EXE~SmoothMenu.exe|"+Size("SmoothMenu.exe")+"|0.6.8.0||512|5");
             Table("DiskId|LastSequence|DiskPrompt|Cabinet|VolumeLabel|Source","i2|i4|L64|S255|S32|S72","Media|DiskId","1|5||#smooth.cab||");
             Table("Name|Data","s72|v0","Icon|Name");
             string link=(test?"SMLZQ7":"SMLZ")+"~"+tag;

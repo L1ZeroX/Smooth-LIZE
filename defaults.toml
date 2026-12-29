@@ -22,6 +22,7 @@ desk_expand = true
 edge = "bottom"
 order = ["disk", "memory", "cpu", "pill", "apps", "ai", "status", "network", "show-desktop"]
 all_screens = true
+input_language = true
 apps_on = "everywhere"
 floating_panels = true
 hide = "covered"

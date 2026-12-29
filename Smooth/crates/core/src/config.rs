@@ -199,6 +199,7 @@ pub struct Bar {
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
+    pub input_language: bool,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
     pub hide: Hide,
@@ -465,6 +466,7 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
+            input_language: true,
             floating_panels: false,
             hide: Hide::Never,
             reveal_px: 6,
@@ -624,6 +626,7 @@ desk_expand = true
 edge = "bottom"
 order = ["disk", "memory", "cpu", "pill", "apps", "ai", "status", "network", "show-desktop"]
 all_screens = true
+input_language = true
 apps_on = "everywhere"
 floating_panels = true
 hide = "covered"
@@ -809,6 +812,15 @@ mod tests {
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
         assert!(!saved.bar.magnify);
+    }
+
+    #[test]
+    fn input_language_defaults_on_and_respects_opt_out() {
+        let mut cfg = Config::parse("[bar]\nall_screens = true");
+        assert!(cfg.bar.input_language);
+        assert!(Config::parse(Config::LIZE_DEFAULTS).bar.input_language);
+        cfg.bar.input_language = false;
+        assert!(!Config::parse(&toml::to_string(&cfg).unwrap()).bar.input_language);
     }
 
     #[test]

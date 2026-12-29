@@ -1,4 +1,4 @@
-# Smooth LIZE 0.6.7
+# Smooth LIZE 0.6.8
 
 This independent Windows build is based on Smooth v0.6.0 at
 https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f.
@@ -22,7 +22,7 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.7-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.8-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
@@ -61,7 +61,13 @@ is for the application updater. Windows Authenticode is separate.
 Run smooth.exe --verify-package FILE to validate the local pair for that build,
 or smooth.exe --verify-release to check the latest online package without running it.
 
-## Optional integrations in 0.6.7
+## Input language indicator
+
+Use the keyboard-ja and keyboard-en views with --render to compare the status bar.
+The input_language flag in the bar section defaults to true on existing profiles.
+The bar reads the foreground thread's language ID while visible and does not record keystrokes.
+
+## Optional integrations
 
 Menu/Build.ps1 -TestFolders builds a test-only desktop under dist and checks
 the opt-in, 5 × 3 panel, legacy profile, custom folder and restoration paths.

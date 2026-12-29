@@ -161,6 +161,35 @@ fn language_name(id: u16) -> String {
     unsafe { windows::Win32::Globalization::LCIDToLocaleName(id as u32, Some(&mut name), 0) };
     text(&name)
 }
+/// The input locale belongs to the foreground thread, not the language of the shell.
+pub fn foreground_language() -> Option<u16> {
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_invalid() { return None; }
+        let thread = GetWindowThreadProcessId(window, None);
+        if thread == 0 { return None; }
+        let id = GetKeyboardLayout(thread).0 as usize as u16;
+        (id != 0).then_some(id)
+    }
+}
+
+pub fn keyboard_label(id: u16) -> String {
+    match id & 0x03ff {
+        0x11 => "JA".into(),
+        0x09 => "ENG".into(),
+        _ => language_name(id).split('-').next().filter(|s| !s.is_empty())
+            .unwrap_or("–").chars().take(3).collect::<String>().to_ascii_uppercase(),
+    }
+}
+
+#[test]
+fn keyboard_codes_follow_the_layout_language() {
+    assert_eq!(keyboard_label(0x0411), "JA");
+    assert_eq!(keyboard_label(0x0409), "ENG");
+    assert_eq!(keyboard_label(0x0809), "ENG");
+    assert_eq!(keyboard_label(0x040c), "FR");
+}
+
 /// The languages of the keyboards the user can switch between.
 pub fn typed_languages() -> Vec<String> {
     let mut all = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 32];

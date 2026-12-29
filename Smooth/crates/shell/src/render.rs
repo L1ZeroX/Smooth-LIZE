@@ -117,6 +117,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "keyboard-ja" | "keyboard-en" => {
+            let id = if name == "keyboard-ja" { 0x0411 } else { 0x0809 };
+            st.cfg.bar.input_language = true;
+            st.keyboard = (id, os::util::keyboard_label(id));
+            return Some(vec![What::Island(Island::Status)]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;

@@ -310,6 +310,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
+            if st.cfg.bar.input_language {
+                let title = super::classic::label("Input language", "入力言語");
+                let hint = super::classic::label("Switch with Win + Space", "Win＋Space で切り替え");
+                chunk(f, title, format!("{}  ·  {}", st.keyboard.1, hint), Act::Url("ms-settings:regionlanguage".into()), &mut |f| {
+                    f.sized(&st.keyboard.1, "ENG", 12.5, 600, c.text);
+                });
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
