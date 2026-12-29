@@ -1,4 +1,4 @@
-// Smooth LIZE 0.6.5 - menu companion, GPL-3.0-only
+// Smooth LIZE 0.6.7 - menu companion, GPL-3.0-only
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,15 +8,9 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 [assembly:System.Reflection.AssemblyTitle("Smooth LIZE Menu")]
-[assembly:System.Reflection.AssemblyVersion("0.6.5.0")]
+[assembly:System.Reflection.AssemblyVersion("0.6.7.0")]
 namespace LizeDesk {
- internal static class Tiles {
-  internal static readonly string Home=Environment.GetEnvironmentVariable("SMOOTH_HOME")??
-    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Smooth");
- }
- internal static class FolderWindow {internal const float Radius=50,PanelWidth=536;}
- internal static class DeskHover {internal static void Clear(){}}
- internal static class Desk {
+ internal static partial class Desk {
   internal static readonly string Bin=AppDomain.CurrentDomain.BaseDirectory;
   static readonly Stopwatch clock=Stopwatch.StartNew();
   internal static long Now{get{return clock.ElapsedMilliseconds;}}
@@ -33,7 +27,8 @@ namespace LizeDesk {
     if(args[0]=="--verify"){
       var cfg=Path.Combine(Tiles.Home,"config.toml");
       if(!File.Exists(cfg)||!Look.Reload(true))return 3;
-      return Look.Active.Menu&&Look.Active.Expand&&Look.Active.Motion&&Look.Active.Night&&Look.Active.Calm?0:4;
+      return Look.Active.Menu&&Look.Active.Expand&&Look.Active.Motion&&Look.Active.Night&&Look.Active.Calm&&
+        !Look.Active.Folders&&!Look.Active.Lift&&!Look.Active.TilesOn&&!Look.Active.Popup?0:4;
     }
     int pid;if(!int.TryParse(args[0],out pid))return 2;
     using(var main=Process.GetProcessById(pid)){
@@ -51,16 +46,18 @@ namespace LizeDesk {
         Mutex other;
         if(Mutex.TryOpenExisting(deskName,out other)) {
             other.Dispose();
+            FolderMode(false);
             // The existing desktop helper paints classic menus. Only bridge new ones.
             MenuGlass.Watch(GetShellWindow(),true);
             return;
         }
+        FolderMode(true);
         MenuGlass.Watch(GetShellWindow());
       };
       Look.Reload(true);
       t.Tick+=delegate{poll();};
       app.Startup+=delegate{t.Start();poll();};
-      app.Exit+=delegate{t.Stop();MenuGlass.Watch(IntPtr.Zero);};
+      app.Exit+=delegate{t.Stop();MenuGlass.Watch(IntPtr.Zero);FolderShutdown();};
       return app.Run();
      }
     }

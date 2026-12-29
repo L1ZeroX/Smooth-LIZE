@@ -18,9 +18,9 @@ using System.Windows.Media.Imaging;
 using Dialog=System.Windows.Forms.FolderBrowserDialog;
 [assembly:AssemblyTitle("Smooth LIZE セットアップ")]
 [assembly:AssemblyProduct("Smooth LIZE")]
-[assembly:AssemblyDescription("Smooth LIZE 0.6.5 非公式カスタム版の日本語セットアップ")]
-[assembly:AssemblyVersion("0.6.5.0")]
-[assembly:AssemblyFileVersion("0.6.5.0")]
+[assembly:AssemblyDescription("Smooth LIZE 0.6.7 非公式カスタム版の日本語セットアップ")]
+[assembly:AssemblyVersion("0.6.7.0")]
+[assembly:AssemblyFileVersion("0.6.7.0")]
 
 class Setup {
     const string M="msi.dll";
@@ -30,10 +30,10 @@ class Setup {
     [DllImport(M)] static extern int MsiSetInternalUI(int level,IntPtr wnd);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int id,ref int value,int size);
 #if QA
-    const string Product="{7D20EFAA-1ED4-400E-BA52-7465E4EF8D73}", App="Smooth LIZE QA 07";
+    const string Product="{CA1C482D-6FD6-4747-BCD5-8D3485BE77CC}", App="Smooth LIZE QA 07";
     const string Upgrade="{BA1A6205-6456-4A77-A9F2-5924554344D2}", Component="{B06926CE-405C-447F-A701-B6B5EABB3CA7}";
 #else
-    const string Product="{3CC8A198-150D-4A63-B923-6B601AED194F}", App="Smooth LIZE";
+    const string Product="{96B9C9CA-AC0B-445F-97EB-F99F8AAE108F}", App="Smooth LIZE";
     const string Upgrade="{0AA4B2DE-7C97-43AB-AA6A-FCF3D35428B1}", Component="{C9B57780-44BC-4A9B-A06B-59230D7873A2}";
 #endif
     static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -142,8 +142,8 @@ class Setup {
             confirm.Text=target;
             E<TextBlock>("Links").Text="スタートメニュー"+(desk.IsChecked==true?"   ＋   デスクトップ":"");
             E<TextBlock>("Keep").Text=File.Exists(cfg)
-              ?"言語やアニメーションなど、現在の設定を引き継ぎます。別の Smooth が起動中の場合は終了してからご利用ください。"
-              :"本体と右クリック用の補助アプリ、説明書、ライセンス、ソースを保存します。初回は日本語の2列スタートで開きます。";
+              ?"Smooth の現在の設定を引き継ぎます。起動中の別の Smooth は終了してからご利用ください。"
+              :"日本語の2列スタートで開きます。Smooth フォルダーは初期設定でオフです。";
         }
         if(p==3 && Running()) {
             trial.IsEnabled=normal.IsEnabled=false;later.IsChecked=true;
@@ -201,7 +201,7 @@ class Setup {
                 } catch(InvalidOperationException) {}
             }
             var v=FileVersionInfo.GetVersionInfo(binary);
-            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,6,5))
+            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,6,7))
                 throw new Exception("既に新しいバージョンが入っています。");
         }
         string dir=Path.Combine(Path.GetTempPath(),"SmoothLIZE-"+Guid.NewGuid().ToString("N"));
@@ -229,8 +229,7 @@ class Setup {
             try{File.Delete(pkg);Directory.Delete(dir,false);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
     }
-    // Optional Glint download. Do not run it, change its settings, or replace
-    // a previous installer. The interactive wizard is the only opt-in.
+    // The optional download is verified and never executed by this installer.
     const string GlintUri="https://github.com/shadijhade/glint/releases/download/v1.1.0/Glint-setup.exe";
     const string GlintDigest="E080F6F316CEFA5CCBA4DE4F078A2708E49F4F0894A593C764D744913BAA6832";
     const long GlintLength=32318489;
@@ -291,10 +290,28 @@ class Setup {
             throw new IOException("No free filename");
         } finally { if(created)try{File.Delete(temp);}catch(IOException){} }
     }
-    static string GlintStatus(Func<string> directory) {
+    static string PrepareGlint(string dir) {
+#if QA
+        return "日本語の準備はテストでは行いません。";
+#else
+        try {
+            var psi=new ProcessStartInfo(Path.Combine(dir,"smooth.exe"),"--prepare-glint-ja"){
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=dir
+            };
+            using(var child=Process.Start(psi)){
+                if(child.WaitForExit(10000)) {
+                    if(child.ExitCode==0)return "日本語の準備ができました。";
+                    if(child.ExitCode==3)return "設定済みの言語を保持しました。";
+                }
+            }
+        } catch(Exception) {}
+        return "日本語の設定は Smooth の「全般」で確認してください。";
+#endif
+    }
+    static string GlintStatus(Func<string> directory,string dir=null) {
         try {
             string file=DownloadGlint(directory());
-            return "ダウンロードに "+file+" を保存しました。インストールするにはファイルを開いてください。";
+            return "ダウンロードに保存した "+file+" を開いてください。"+PrepareGlint(dir);
         } catch(Exception) {
             return "Glint を保存できませんでした。Smooth LIZE はインストール済みです。「全般」から再度入手できます。";
         }
@@ -322,7 +339,7 @@ class Setup {
                     var status=E<TextBlock>("GlintStatus");
                     status.Visibility=Visibility.Visible;
                     next.Content="Glint を取得中…";
-                    status.Text=await Task.Run(()=>GlintStatus(Downloads));
+                    status.Text=await Task.Run(()=>GlintStatus(Downloads,target));
                 }
             }
             finally {
@@ -379,8 +396,8 @@ class Setup {
             folder.Text=previous;folder.IsReadOnly=true;E<Button>("Browse").IsEnabled=false;
             desk.IsChecked=File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),App+".lnk"));
             E<TextBlock>("ChooseTitle").Text="Smooth LIZE 0.5.0 を更新";
-            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.6.5 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
-            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.6.5 に更新します。";
+            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.6.7 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
+            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.6.7 に更新します。";
             E<TextBlock>("DoneTitle").Text="更新完了";
         }
         trial=E<RadioButton>("Try");normal=E<RadioButton>("Run");later=E<RadioButton>("Later");
@@ -402,7 +419,7 @@ class Setup {
         for(int i=0;i<4;i++){
             ShowPage(i,false);
             if(i==3){trial.IsEnabled=normal.IsEnabled=true;normal.IsChecked=true;E<TextBlock>("After").Text="お試しを終えたら Smooth を一度終了して、スタートメニューから通常起動できます。";}
-            if(i==2)E<TextBlock>("Keep").Text="本体と右クリック用の補助アプリ、説明書、ライセンス、ソースを保存します。初回は日本語の2列スタートで開きます。";
+            if(i==2)E<TextBlock>("Keep").Text="日本語の2列スタートで開きます。Smooth フォルダーは初期設定でオフです。";
             root.Measure(new Size(784,485));root.Arrange(new Rect(0,0,784,485));root.UpdateLayout();
             var bitmap=new RenderTargetBitmap(784,485,96,96,PixelFormats.Pbgra32);bitmap.Render(root);
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
@@ -416,6 +433,7 @@ class Setup {
             using (var mutex=new Mutex(true,@"Local\SmoothLIZE.Setup."+Product,out bool unique)){
                 if(!unique){MessageBox.Show("セットアップは既に開いています。",App);return 1;}
 #if QA
+                if(args.Length==1&&args[0]=="qa-defaults"){FirstSettings();return 0;}
                 if(args.Length==2&&args[0]=="qa-fail-glint") {
                     Install(args[1],false);FirstSettings();
                     string status=GlintStatus(delegate{throw new DirectoryNotFoundException();});

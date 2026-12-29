@@ -605,7 +605,7 @@ impl Overlay {
         if self.side != Side::Here && !self.kept_off {
             // A thread at the edge brings the bar back.
             // Keep clicks in the wider, configurable approach area with the application.
-            let strip = st.cfg.bar.reveal_px.min(2);
+            let strip = st.cfg.bar.input_strip();
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
             v.push((0, y, self.m.w, y + strip, 0));
         }

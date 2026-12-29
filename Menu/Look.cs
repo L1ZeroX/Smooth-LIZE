@@ -66,8 +66,8 @@ namespace LizeDesk {
   public static Look Active=new Look();
   static readonly string[] keys={"desk_tiles","desk_motion","desk_lift","desk_popup","desk_sweep","desk_size","desk_menu","desk_expand"};
   public bool Menu=true,Expand=true;
-  public bool Lift=true;
-  public bool Night=true,Live=true,Wallpaper,Motion=true,TilesOn=true,Popup=true,Sweep=true,Calm=true;
+  public bool Lift=false,Folders=false,Fan=true;
+  public bool Night=true,Live=true,Wallpaper,Motion=true,TilesOn=false,Popup=false,Sweep=true,Calm=true;
   public string WallFile="";
   static int systemStamp;
   public double Tint=.44,Speed=1,Size=1;
@@ -93,17 +93,20 @@ namespace LizeDesk {
       if(File.Exists(cache))Read(map,cache,true);
       if(File.Exists(path))Read(map,path,false);
       Func<string,string> get=k=>map.ContainsKey(k)?map[k]:"";
-      if(get("theme")==""&&!force)return false;
+      if(get("theme")==""&&!force&&File.Exists(path)&&map.Count==0)return false;
       var next=new Look();
       next.Night=get("theme")=="dark"||(get("theme")!="light"&&sys==0);
       next.Calm=get("style")!="springy";
       next.Speed=get("speed")=="relaxed"?.72:get("speed")=="snappy"?1.4:1;
       next.Size=get("desk_size")=="small"?.80:get("desk_size")=="large"?1.15:1;
-      next.TilesOn=get("desk_tiles")!="false";
-      next.Lift=get("desk_lift")!="false";
+      // Only an explicit opt-in in the current TOML can activate folder integration.
+      next.Folders=get("desk_folders")=="true";
+      next.Fan=get("desk_fan")!="false";
+      next.TilesOn=next.Folders&&get("desk_tiles")!="false";
+      next.Lift=next.Folders&&get("desk_lift")!="false";
       next.Menu=get("desk_menu")!="false";
       next.Expand=get("desk_expand")!="false";
-      next.Motion=get("desk_motion")!="false";next.Popup=get("desk_popup")!="false";next.Sweep=get("desk_sweep")!="false";
+      next.Motion=get("desk_motion")!="false";next.Popup=next.Folders&&get("desk_popup")!="false";next.Sweep=get("desk_sweep")!="false";
       double tint;
       if(Double.TryParse(get("tint"),NumberStyles.Float,CultureInfo.InvariantCulture,out tint)&&!double.IsNaN(tint))next.Tint=Math.Min(.95,Math.Max(.3,tint));
       next.Live=get("glass")=="live"&&allow==1;

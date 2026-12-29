@@ -244,7 +244,7 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
-fn is_chat_client(path: &str) -> bool {
+pub(crate) fn is_chat_client(path: &str) -> bool {
     let name = path.rsplit(['\\','/']).next().unwrap_or(path);
     ["Discord.exe", "DiscordPTB.exe", "DiscordCanary.exe", "Vesktop.exe", "Slack.exe",
      "Teams.exe", "ms-teams.exe", "LINE.exe", "Telegram.exe", "WhatsApp.exe", "Signal.exe",
@@ -1636,7 +1636,7 @@ impl App {
     // Never enlarge the input mask over an app's scroll bars or buttons.
     fn needs_edge_probe(&self) -> bool {
         let bar = &self.st.cfg.bar;
-        bar.hide != Hide::Never && (bar.reveal_px > 2 || self.reveal_target.is_some()) && self.screens.iter().any(|s| self.can_reveal(s))
+        bar.hide != Hide::Never && (bar.max_reveal() > bar.input_strip() || self.reveal_target.is_some()) && self.screens.iter().any(|s| self.can_reveal(s))
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {
@@ -1677,23 +1677,23 @@ impl App {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
         let bar = &self.st.cfg.bar;
         let depth = self.depth(s)?;
-        if !bar.reveals(depth) { return None; }
-        if bar.edge != smooth_core::config::Edge::Bottom || (!bar.chat_guard && bar.edge_apps.is_empty()) { return Some(30); }
+        if depth < 1 || depth > bar.max_reveal() { return None; }
+        let bottom = bar.edge == smooth_core::config::Edge::Bottom;
+        let protect = bottom && (bar.chat_guard || !bar.edge_apps.is_empty());
+        if !protect && bar.app_reveal_px.is_empty() { return Some(30); }
         let exe = self.edge_exe(s);
-        let player = bar.protects(exe);
-        if !bar.chat_guard && !player {return Some(30);}
         let editing = unsafe {
             if GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0 { return None; }
             let mut info = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
-            !player && bar.chat_guard && GetCursorInfo(&mut info).is_ok() && LoadCursorW(None, IDC_IBEAM).ok() == Some(info.hCursor)
+            bottom && bar.chat_guard && GetCursorInfo(&mut info).is_ok() && LoadCursorW(None, IDC_IBEAM).ok() == Some(info.hCursor)
         };
-        bar.control_delay(depth, is_chat_client(exe), editing, player)
+        bar.app_delay(exe, depth, bar.guarded(exe, is_chat_client(exe), editing))
     }
     // Use the process under the pointer, even on another monitor. The last
     // two rows are our input strip, so sample just inside it. No content access.
     fn edge_exe(&self, s: &Overlay) -> &str {
         let (x,y) = self.pointer();
-        let pt = windows::Win32::Foundation::POINT { x, y: y.min(s.m.y+s.m.h-5) };
+        let pt = windows::Win32::Foundation::POINT { x, y: y.clamp(s.m.y+4, (s.m.y+s.m.h-5).max(s.m.y+4)) };
         let root = unsafe { util::id(GetAncestor(WindowFromPoint(pt), GA_ROOT)) };
         let app = self.st.wins.iter().find(|w| w.hwnd == root).or_else(|| {
             let front = wins::foreground();
@@ -1704,13 +1704,12 @@ impl App {
     fn near(&self, s: &Overlay) -> bool {
         let Some(depth) = self.depth(s) else { return false };
         let bar = &self.st.cfg.bar;
-        if bar.edge == smooth_core::config::Edge::Bottom && (bar.chat_guard || !bar.edge_apps.is_empty()) {
-            let exe = self.edge_exe(s);
-            if (bar.chat_guard && is_chat_client(exe)) || bar.protects(exe) {
-                return (depth as f32) <= 54.*s.scale;
-            }
-        }
-        (depth as f32) < (80.0 * s.scale).max(bar.reveal_px as f32 + 12.0)
+        let guarded = bar.edge == smooth_core::config::Edge::Bottom && (bar.chat_guard || !bar.edge_apps.is_empty());
+        let exe = if guarded || !bar.app_reveal_px.is_empty() { self.edge_exe(s) } else { "" };
+        let keep = bar.guarded(exe, is_chat_client(exe), false);
+        let px = bar.effective_reveal(exe, keep);
+        let margin = if keep { 54.0 } else { 80.0 };
+        (depth as f32) < (margin * s.scale).max(px as f32 + 12.0)
     }
 
     fn power(&mut self) -> bool {
@@ -2303,7 +2302,7 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
-        } else if was.bar.reveal_px != now.bar.reveal_px || was.bar.chat_guard != now.bar.chat_guard || was.bar.chat_delay_ms != now.bar.chat_delay_ms || was.bar.edge_apps != now.bar.edge_apps {
+        } else if was.bar.reveal_px != now.bar.reveal_px || was.bar.app_reveal_px != now.bar.app_reveal_px || was.bar.chat_guard != now.bar.chat_guard || was.bar.chat_delay_ms != now.bar.chat_delay_ms || was.bar.edge_apps != now.bar.edge_apps {
             self.reveal_target = None;
             self.cancel(Tick::Reveal);
             self.aside();

@@ -77,6 +77,13 @@ fn main() {
 
         "--claude-statusline" => install::claude_line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
+        "--prepare-glint-ja" => {
+            match smooth_platform::glint::prepare_japanese(true) {
+                Ok(true) => {}
+                Ok(false) => std::process::exit(3),
+                Err(_) => std::process::exit(1),
+            }
+        }
         "--lize-folders" => {
             let on = match arg(1) { "glint" => true, "windows" => false, _ => std::process::exit(2) };
             if !smooth_platform::glint::set_default(on) { std::process::exit(1); }
@@ -108,6 +115,9 @@ fn run(trial: bool) {
         guard::start();
         // Smooth LIZE: the companion is scoped to this instance and user.
         if var("SMOOTH_TEST").is_none() {
+            if smooth_platform::glint::is_installed() {
+                let _ = smooth_platform::glint::prepare_japanese(false);
+            }
             if let Ok(path) = std::env::current_exe() {
                 let _ = std::process::Command::new(path.with_file_name("SmoothMenu.exe"))
                     .arg(std::process::id().to_string()).spawn();
@@ -135,6 +145,11 @@ fn run(trial: bool) {
 }
 
 // Optional existing integration. Do not embed the owner's local paths in a release.
+fn desktop_folders() -> bool {
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| std::env::var_os("LOCALAPPDATA")
+        .is_some_and(|p| std::path::PathBuf::from(p).join(r"Programs\LizeDesk\LizeDesk.exe").is_file()))
+}
 fn isweep() -> Option<&'static str> {
     static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {

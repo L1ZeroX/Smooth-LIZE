@@ -571,6 +571,7 @@ impl App {
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::AppReveal(exe) => self.set(|c| c.bar.set_app_reveal(exe, Some(Bar::reveal_from_slider(v)))),
             Slide::RevealDistance => self.set(|c| c.bar.reveal_px = Bar::reveal_from_slider(v)),
             Slide::ChatDelay => self.set(|c| c.bar.chat_delay_ms = 100 + 50 * (v.clamp(0.,1.) * 18.).round() as u64),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
@@ -1049,7 +1050,9 @@ impl App {
         let Some((w, slot, p)) = self.focus else { return false };
         let Some(n) = self.index(w) else { return false };
         let Some((Act::Slide(s), v)) = self.screens[n].spot(slot, p).map(|(s, _)| (s.act.clone(), s.value)) else { return false };
-        if matches!(s, Slide::RevealDistance) {
+        if let Slide::AppReveal(exe) = &s {
+            self.set(|c| c.bar.nudge_app_reveal(exe, if by > 0. { 1 } else { -1 }));
+        } else if matches!(s, Slide::RevealDistance) {
             self.set(|c| c.bar.nudge_reveal(if by > 0. { 1 } else { -1 }));
         } else {
             self.slide_to(&s, (v + by).clamp(0.0, 1.0));

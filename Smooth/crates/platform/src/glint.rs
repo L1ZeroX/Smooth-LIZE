@@ -1,6 +1,6 @@
 //! Use the installed Glint folder verb. Never register shell extensions, change
 //! the File/Open picker, replace explorer.exe, or take another manager's verb.
-use crate::util::{reg_delete, reg_keys, reg_set_text, reg_text, run};
+use crate::util::{reg_delete, reg_keys, reg_set_text, reg_text};
 use std::path::PathBuf;
 use windows::core::HSTRING;
 use windows::Win32::System::Registry::*;
@@ -92,10 +92,30 @@ pub fn set_default(on: bool) -> bool {
     if ok { unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None); } }
     ok
 }
+// A running Smooth can still have an older environment after the language
+// selection changed. Pass the current per-user choice only to the child.
+fn launch(exe: &str, args: &[&str]) -> bool {
+    let mut cmd = std::process::Command::new(exe);
+    if let ["/select,", path] = args {
+        // Preserve Glint's single /select,"..." argument even for paths with spaces.
+        use std::os::windows::process::CommandExt;
+        if path.contains('"') {return false;}
+        cmd.raw_arg(format!("/select,\"{path}\""));
+    } else {
+        cmd.args(args);
+    }
+    if let Some(parent) = std::path::Path::new(exe).parent() {cmd.current_dir(parent);}
+    if let Some(lang) = read(USER_ENV,LANGUAGE) {
+        cmd.env(LANGUAGE,lang);
+    } else if std::env::var_os(LANGUAGE).is_some_and(|s| japanese_path().is_some_and(|p| p.as_os_str()==s)) {
+        cmd.env_remove(LANGUAGE);
+    }
+    cmd.spawn().is_ok()
+}
 pub fn win_e() -> bool {
     installed().is_some_and(|exe| {
         read(WIN_E,"").is_some_and(|cmd|cmd.eq_ignore_ascii_case(&format!("\"{exe}\" \"this-pc:\"")))
-            && run(&exe,"this-pc:",false)
+            && launch(&exe,&["this-pc:"])
     })
 }
 pub fn place(target: &str) -> bool {
@@ -105,11 +125,11 @@ pub fn place(target: &str) -> bool {
         _ if std::path::Path::new(target).is_absolute() && !target.contains('"') && std::path::Path::new(target).is_dir()=>target,
         _ => return false,
     };
-    enabled() && installed().is_some_and(|exe| owned(SHELL,&exe) && run(&exe,&format!("\"{arg}\""),false))
+    enabled() && installed().is_some_and(|exe| owned(SHELL,&exe) && launch(&exe,&[arg]))
 }
 pub fn reveal(path: &str) -> bool {
     enabled() && std::path::Path::new(path).is_absolute() && !path.contains('"')
-        && installed().is_some_and(|exe| owned(SHELL,&exe) && run(&exe, &format!("/select,\"{path}\""),false))
+        && installed().is_some_and(|exe| owned(SHELL,&exe) && launch(&exe, &["/select,",path]))
 }
 
 #[cfg(test)]
@@ -157,8 +177,17 @@ fn our_choice(key: &str, path: &std::path::Path) -> bool {
 pub fn japanese() -> bool {
     japanese_path().is_some_and(|p| our_choice(USER_ENV, &p) && p.is_file())
 }
+// Only the exact, unmodified catalog from the previous LIZE setup is migratable.
+fn previous_japanese(key: &str, target: &std::path::Path) -> bool {
+    let Some(base) = target.parent().and_then(|p| p.parent()) else { return false };
+    let old = base.join("v1.0.0").join("zh-CN.po");
+    if !our_choice(key, &old) { return false; }
+    std::fs::metadata(&old).is_ok_and(|m| m.is_file() && m.len() < 4_000_000) &&
+        std::fs::read(&old).is_ok_and(|bytes| bytes == JA ||
+            crate::util::sha256(&bytes) == "2fca158d9803a790c0527db6b8bbc8c4121c32ff703391e803feea4b8b18d64c")
+}
 pub fn other_language() -> bool {
-    read(USER_ENV, LANGUAGE).is_some() && !japanese_path().is_some_and(|p| our_choice(USER_ENV,&p))
+    read(USER_ENV, LANGUAGE).is_some() && !japanese_path().is_some_and(|p| our_choice(USER_ENV,&p) || previous_japanese(USER_ENV, &p))
 }
 fn select_catalog(key: &str, path: &std::path::Path, on: bool) -> Result<(), &'static str> {
     use std::fs;
@@ -166,7 +195,7 @@ fn select_catalog(key: &str, path: &std::path::Path, on: bool) -> Result<(), &'s
     const IN_USE: &str = "別の言語設定があるため、そのままにしました。";
     const DISK: &str = "翻訳ファイルを保存できませんでした。";
     const SETTINGS: &str = "ユーザーの言語設定を変更できませんでした。";
-    if crate::util::reg_bytes(HKEY_CURRENT_USER, key, LANGUAGE).is_some() && !our_choice(key,path) {
+    if crate::util::reg_bytes(HKEY_CURRENT_USER, key, LANGUAGE).is_some() && !our_choice(key,path) && !(on && previous_japanese(key,path)) {
         return Err(IN_USE);
     }
     if on {
@@ -186,7 +215,7 @@ fn select_catalog(key: &str, path: &std::path::Path, on: bool) -> Result<(), &'s
             }
             Err(_) => return Err(DISK),
         }
-        if read(key,LANGUAGE).is_some() && !our_choice(key,path) {return Err(IN_USE);}
+        if read(key,LANGUAGE).is_some() && !our_choice(key,path) && !(on && previous_japanese(key,path)) {return Err(IN_USE);}
         reg_set_text(HKEY_CURRENT_USER,key,LANGUAGE,path.to_str().ok_or(DISK)?).map_err(|_| SETTINGS)?;
         if !our_choice(key,path) {return Err(SETTINGS);}
     } else if our_choice(key,path) {
@@ -195,23 +224,87 @@ fn select_catalog(key: &str, path: &std::path::Path, on: bool) -> Result<(), &'s
     }
     Ok(())
 }
+const PREFS: &str = r"Software\Smooth\LIZE";
+const CHOICE: &str = "GlintLanguageInitialized";
+fn prepare_if_unset(key: &str, prefs: &str, path: &std::path::Path) -> Result<bool, &'static str> {
+    if read(prefs,CHOICE).is_some() || crate::util::reg_bytes(HKEY_CURRENT_USER,key,LANGUAGE).is_some() {
+        return Ok(false);
+    }
+    select_catalog(key,path,true)?;
+    let _ = reg_set_text(HKEY_CURRENT_USER,prefs,CHOICE,"1");
+    Ok(true)
+}
+pub fn prepare_japanese(wait: bool) -> Result<bool, &'static str> {
+    let path = japanese_path().ok_or("翻訳の保存先が見つかりません。")?;
+    if prepare_if_unset(USER_ENV,PREFS,&path)? {
+        if wait { notify_environment(); } else { std::thread::spawn(notify_environment); }
+    }
+    Ok(japanese())
+}
 pub fn set_japanese(on: bool) -> Result<(), &'static str> {
+    select_catalog(USER_ENV, &japanese_path().ok_or("翻訳の保存先が見つかりません。")?, on)?;
+    // Remember explicit OFF, including across application restarts and upgrades.
+    let _ = reg_set_text(HKEY_CURRENT_USER,PREFS,CHOICE,"1");
+    std::thread::spawn(notify_environment);
+    Ok(())
+}
+fn notify_environment() {
     use windows::core::w;
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::*;
-    if on && !is_installed() {return Err("先に Glint をインストールしてください。");}
-    select_catalog(USER_ENV, &japanese_path().ok_or("翻訳の保存先が見つかりません。")?, on)?;
-    // Notify Explorer in the background. Do not close any Glint windows.
-    std::thread::spawn(|| unsafe {
+    unsafe {
         let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0),
             LPARAM(w!("Environment").as_ptr() as isize), SMTO_ABORTIFHUNG, 300, None);
-    });
-    Ok(())
+    }
 }
 
 #[cfg(test)]
 mod japanese_tests {
     use super::*;
+    #[test]
+    fn first_install_preserves_custom_language_and_later_opt_out() {
+        let id = format!("Smooth-Glint-First-{}-{}", std::process::id(),crate::util::local_now());
+        let key = format!(r"Software\Smooth\{id}");
+        let prefs = format!(r"{key}\Prefs");
+        let dir = std::env::temp_dir().join(&id);
+        let path = dir.join("zh-CN.po");
+        assert!(!dir.exists());
+        reg_set_text(HKEY_CURRENT_USER,&key,LANGUAGE,"custom.po").unwrap();
+        assert!(!prepare_if_unset(&key,&prefs,&path).unwrap() && !path.exists());
+        reg_delete(HKEY_CURRENT_USER,&key,LANGUAGE);
+        assert!(prepare_if_unset(&key,&prefs,&path).unwrap() && our_choice(&key,&path));
+        assert!(!prepare_if_unset(&key,&prefs,&path).unwrap());
+        select_catalog(&key,&path,false).unwrap();
+        assert!(!prepare_if_unset(&key,&prefs,&path).unwrap());
+        assert!(read(&key,LANGUAGE).is_none());
+        crate::util::reg_delete_tree(HKEY_CURRENT_USER,&key);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn legacy_catalog_is_only_migrated_on_request() {
+        let id = format!("Smooth-Glint-Prev-{}-{}", std::process::id(), crate::util::local_now());
+        let key = format!(r"Software\Smooth\{id}");
+        let dir = std::env::temp_dir().join(&id);
+        let path = dir.join("Smooth-LIZE-1.1.0").join("zh-CN.po");
+        let old = dir.join("v1.0.0").join("zh-CN.po");
+        assert!(!dir.exists());
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        reg_set_text(HKEY_CURRENT_USER,&key,LANGUAGE,old.to_str().unwrap()).unwrap();
+        std::fs::write(&old,b"custom").unwrap();
+        assert!(select_catalog(&key,&path,true).is_err());
+        std::fs::write(&old,JA).unwrap();
+        assert!(select_catalog(&key,&path,false).is_err() && our_choice(&key,&old));
+        select_catalog(&key,&path,true).unwrap();
+        assert!(our_choice(&key,&path));
+        assert_eq!(std::fs::read(&old).unwrap(),JA);
+        crate::util::reg_delete_tree(HKEY_CURRENT_USER,&key);
+        for p in [&old,&path] {
+            std::fs::remove_file(p).unwrap();
+            std::fs::remove_dir(p.parent().unwrap()).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn isolated_catalog_round_trip() {
         let id = format!("Smooth-Glint-JA-{}-{}", std::process::id(),crate::util::local_now());

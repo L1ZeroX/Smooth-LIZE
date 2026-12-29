@@ -41,6 +41,14 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         st.cfg.search.classic_start = has("classic");
+        if has("app-distances") {
+            st.reveal_app_list=true;
+            st.cfg.bar.hide=smooth_core::config::Hide::Covered;
+            st.cfg.bar.reveal_px=129;
+            st.cfg.bar.chat_delay_ms=450;
+            st.cfg.bar.set_app_reveal("Discord.exe",Some(18));
+            st.cfg.bar.set_app_reveal("Spotify.exe",Some(6));
+        }
         if has("edge-preview") {
             st.cfg.bar.hide = smooth_core::config::Hide::Covered;
             if let Some(px) = val("distance").and_then(|v|v.parse::<i32>().ok()) {
@@ -469,7 +477,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            let dy = if st.reveal_app_list && matches!(w, What::Settings(Page::Bar)) { 316.0 } else { 0.0 };
+            p.inner(rect(r.x, r.y - dy, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;

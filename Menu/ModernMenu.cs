@@ -70,6 +70,7 @@ namespace LizeDesk {
 #endif
   }
 #if TEST
+  internal static long TestInvokeAt;
   internal static bool TestPressure() {
     if(Volatile.Read(ref probes)!=0)return false;
     int executed=0;
@@ -294,6 +295,9 @@ namespace LizeDesk {
    if(hit==null||!live())return false;
    // After Invoke returns, the original XAML object may already be gone.
    // Never retry an ambiguous invocation.
+#if TEST
+   Interlocked.Exchange(ref TestInvokeAt,Desk.Now);
+#endif
    try {hit.Invoke();}catch(Exception){}
    return true;
   }

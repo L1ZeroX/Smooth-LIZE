@@ -152,6 +152,22 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    fn app_distance(&mut self, exe: &str, title: &str, px: i32, wait: Option<u64>) {
+        let sub = wait.map_or_else(|| "個別設定".to_owned(), |ms| format!("待ち時間 {ms} ms"));
+        let Some(q) = self.row(title, &sub, 360.) else { return; };
+        let slider = rect(q.right()-320., q.cy()-14., 150., 28.);
+        let nudge = |delta| {
+            let key=exe.to_string();
+            Act::Set(Rc::new(move |c| c.bar.nudge_app_reveal(&key, delta)))
+        };
+        self.ui.icon_button(rect(slider.x-39.,q.cy()-16.,32.,32.), '\u{E738}', &format!("{title} −1 px"), nudge(-1));
+        self.ui.slider(slider, Bar::position_for(px), None, title, Slide::AppReveal(exe.to_owned()));
+        self.ui.icon_button(rect(slider.right()+7.,q.cy()-16.,32.,32.), g::ADD, &format!("{title} +1 px"), nudge(1));
+        self.ui.right(&format!("{px} px"), rect(q.right()-130.,q.y,54.,q.h),12.5,500,self.ui.c.text);
+        let key=exe.to_owned();
+        self.ui.button(rect(q.right()-64.,q.cy()-16.,64.,32.),None,"解除",Kind::Normal,
+            Act::Set(Rc::new(move |c| c.bar.set_app_reveal(&key,None)))).detail=format!("{title} の個別設定を解除");
+    }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
@@ -216,7 +232,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle("右クリックのアニメーション", "アイコンから開き、選択中の項目を浮かせます", cfg.look.desk_motion, |c| c.look.desk_motion ^= true);
             if !st.glint_available && !st.glint_installed {
-                l.button("Glint を入手", "公式のセットアップをブラウザーで取得します", "ダウンロード", Act::Url("https://github.com/shadijhade/glint/releases/download/v1.1.0/Glint-setup.exe".into()));
+                l.button("Glint を入手", "日本語を準備して公式セットアップを取得。設定済みの言語は保持します", "ダウンロード", Act::GlintDownload);
             } else {
                 let hint = if !st.glint_available { "Glint の Windows 設定で「Glint で開く」を有効にしてください" }
                     else if st.glint_failed { "変更できませんでした。Glint の Windows 設定を確認してください" }
@@ -225,7 +241,7 @@ fn rows(l: &mut List, p: Page) {
             }
             if st.glint_custom {
                 l.note("Glint は設定済みの言語ファイルを使います。");
-            } else if st.glint_installed || st.glint_ja {
+            } else {
                 l.switch("Glint を日本語で表示", "変更後はトレイから Glint を終了し、スタートから開き直してください", st.glint_ja, Act::GlintJapanese(!st.glint_ja));
             }
             l.section("Windows");
@@ -255,13 +271,24 @@ fn rows(l: &mut List, p: Page) {
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
-            if let Some(exe) = crate::isweep() {
-                l.section("デスクトップのフォルダー");
-                l.toggle("フォルダーのアイコン", "中の項目を最大 9 個表示", cfg.look.desk_tiles, |c| c.look.desk_tiles ^= true);
-                l.toggle("デスクトップアイコンの浮き上がり", "カーソルを合わせたアイコンだけを動かす", cfg.look.desk_lift, |c| c.look.desk_lift ^= true);
-                l.toggle("クリックで開く", "1 回でも 2 回でもポップアップを開く", cfg.look.desk_popup, |c| c.look.desk_popup ^= true);
+            l.section("デスクトップのフォルダー");
+            let external = crate::desktop_folders();
+            if !external {
+                l.toggle("Smooth フォルダー", "すりガラスのアイコンと 5 列 × 3 段のパネルを使う", cfg.look.desk_folders, |c| {
+                    c.look.desk_folders ^= true;
+                    c.look.desk_tiles = c.look.desk_folders;
+                    c.look.desk_popup = c.look.desk_folders;
+                    c.look.desk_lift = c.look.desk_folders;
+                });
+            }
+            if external || cfg.look.desk_folders {
+                l.pick("フォルダーの表示", "すりガラスでは中身を扇形にプレビュー", picks!(cfg.look.desk_fan, look.desk_fan; "すりガラス" => true, "グリッド" => false));
+                l.toggle("フォルダーのアイコン", "専用のアイコンを使用", cfg.look.desk_tiles, |c| c.look.desk_tiles ^= true);
+                l.toggle("デスクトップアイコンの浮き上がり", "カーソルを合わせたときだけ動かす", cfg.look.desk_lift, |c| c.look.desk_lift ^= true);
+                l.toggle("クリックで開く", "フォルダーをパネルで開く", cfg.look.desk_popup, |c| c.look.desk_popup ^= true);
                 l.pick("ポップアップの大きさ", "", picks!(cfg.look.desk_size, look.desk_size; "小" => Size::Small, "標準" => Size::Normal, "大" => Size::Large));
-                l.toggle("フォルダーのアニメーション", "上の動きと速さに合わせる", cfg.look.desk_motion, |c| c.look.desk_motion ^= true);
+            }
+            if let Some(exe) = crate::isweep() {
                 l.section("iSweep");
                 l.toggle("メモリ欄のボタン", "RAM の整理と iSweep の起動", cfg.look.desk_sweep, |c| c.look.desk_sweep ^= true);
                 l.button("iSweep を開く", "保護対象や自動整理を設定", "開く", Act::Url(exe.into()));
@@ -300,12 +327,46 @@ fn rows(l: &mut List, p: Page) {
                     let color = l.ui.c.text;
                     l.ui.right(&format!("{} px", cfg.bar.reveal_px), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
                 }
+                let overrides = cfg.bar.app_reveal_px.len();
+                let sub = if overrides == 0 { "アプリごとに画面端からの距離を変更できます".to_owned() }
+                    else { format!("{overrides} 件の個別設定があります。ほかのアプリは共通設定を使います") };
+                l.button("アプリ別の表示位置", &sub, if st.reveal_app_list {"閉じる"} else {"アプリを選ぶ"}, Act::RevealAppList);
+                if st.reveal_app_list {
+                    l.note("個別設定では指定した距離を優先します。チャットや再生アプリの待ち時間はそのままです。ブラウザーは全タブが対象です。");
+                    let mut apps = std::collections::BTreeMap::new();
+                    for &(exe,name) in Bar::PLAYERS.iter().chain([
+                        ("Discord.exe","Discord"),("ChatGPT.exe","ChatGPT"),("Codex.exe","Codex"),
+                        ("chrome.exe","Google Chrome"),("msedge.exe","Microsoft Edge"),("firefox.exe","Firefox"),
+                        ("Glint.exe","Glint"),("explorer.exe","エクスプローラー"),
+                    ].iter()) {
+                        apps.insert(exe.to_ascii_lowercase(),(exe,name));
+                    }
+                    for path in cfg.bar.app_reveal_px.keys().chain(cfg.bar.edge_apps.iter()).chain(st.wins.iter().map(|w| &w.exe)) {
+                        if let Some(exe)=Bar::edge_name(path) {
+                            apps.entry(exe.to_ascii_lowercase()).or_insert((exe, &exe[..exe.len()-4]));
+                        }
+                    }
+                    let mut entries: Vec<_> = apps.into_iter().collect();
+                    entries.sort_by_key(|(key,_)| match key.as_str() { "discord.exe"=>0, "spotify.exe"=>1, _=>2 });
+                    for (_,(exe,title)) in entries {
+                        let guarded=cfg.bar.guarded(exe,crate::app::is_chat_client(exe),false);
+                        let px=cfg.bar.effective_reveal(exe,guarded);
+                        if cfg.bar.app_reveal(exe).is_some() {
+                            l.app_distance(exe,title,px,guarded.then_some(cfg.bar.chat_delay_ms));
+                        } else {
+                            let hint=if guarded {format!("保護中 · {px} px で {} ms 待機",cfg.bar.chat_delay_ms)}
+                                else {format!("共通 · {px} px")};
+                            let key=exe.to_owned();
+                            l.button(title,&hint,"個別に設定",Act::Set(Rc::new(move |c| c.bar.set_app_reveal(&key,Some(px)))));
+                        }
+                    }
+                }
                 if cfg.bar.edge == Edge::Bottom {
                     l.toggle(super::classic::label("Protect chat input", "チャット入力を優先"),
-                        super::classic::label("In chat apps, pause at the bottom edge", "Discord などでは下端 2 px で待つと表示"),
+                        super::classic::label("In chat apps, pause at the bottom edge", "Discord などでは下端で待って表示。標準は 2 px"),
                         cfg.bar.chat_guard, |c| c.bar.chat_guard ^= true);
                     let spotify=cfg.bar.protects("Spotify.exe");
-                    l.switch("Spotify の操作を優先", "再生バーの上では開かず、画面の下端 2 px で待つと表示", spotify,
+                    l.switch("Spotify の操作を優先", "再生バーでの誤表示を防ぎます。標準は下端 2 px", spotify,
                         Act::Set(Rc::new(move |c| c.bar.protect("Spotify.exe", !spotify))));
                     l.button("アプリごとに操作を優先", "ほかの再生アプリや起動中のアプリも選べます",
                         if st.edge_app_list {"閉じる"} else {"アプリを選ぶ"},Act::EdgeAppList);

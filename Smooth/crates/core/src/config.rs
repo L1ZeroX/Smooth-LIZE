@@ -178,6 +178,9 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    /// Only an explicit opt-in enables the packaged desktop folder companion.
+    pub desk_folders: bool,
+    pub desk_fan: bool,
     pub desk_tiles: bool,
     pub desk_popup: bool,
     pub desk_motion: bool,
@@ -201,6 +204,9 @@ pub struct Bar {
     pub hide: Hide,
     /// Physical pixels from the edge, counting the outermost row as one.
     pub reveal_px: i32,
+    /// Per-executable edge distances. Never persist full paths or window titles.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub app_reveal_px: BTreeMap<String, i32>,
     pub chat_guard: bool,
     pub chat_delay_ms: u64,
     /// Executable basenames whose bottom controls should remain clickable.
@@ -244,7 +250,44 @@ impl Bar {
         1 + (v.clamp(0., 1.).powi(2) * (Self::REVEAL_MAX - 1) as f32).round() as i32
     }
     pub fn reveal_position(&self) -> f32 {
-        ((self.reveal_px - 1) as f32 / (Self::REVEAL_MAX - 1) as f32).sqrt()
+        Self::position_for(self.reveal_px)
+    }
+    pub fn position_for(px: i32) -> f32 {
+        ((px.clamp(1, Self::REVEAL_MAX) - 1) as f32 / (Self::REVEAL_MAX - 1) as f32).sqrt()
+    }
+    pub fn app_reveal(&self, path: &str) -> Option<i32> {
+        if self.app_reveal_px.is_empty() { return None; }
+        let name = Self::edge_name(path)?;
+        self.app_reveal_px.iter().find(|(k,_)| k.eq_ignore_ascii_case(name)).map(|(_,v)| *v)
+    }
+    pub fn set_app_reveal(&mut self, path: &str, px: Option<i32>) {
+        if let Some(exe) = Self::edge_name(path) {
+            self.app_reveal_px.retain(|k,_| !k.eq_ignore_ascii_case(exe));
+            if let Some(px) = px {
+                self.app_reveal_px.insert(exe.to_owned(), px.clamp(1, Self::REVEAL_MAX));
+            }
+        }
+    }
+    pub fn nudge_app_reveal(&mut self, exe: &str, delta: i32) {
+        if let Some(px) = self.app_reveal(exe) {
+            self.set_app_reveal(exe, Some(px.saturating_add(delta)));
+        }
+    }
+    pub fn max_reveal(&self) -> i32 {
+        self.app_reveal_px.values().copied().fold(self.reveal_px, i32::max)
+    }
+    pub fn input_strip(&self) -> i32 {
+        self.app_reveal_px.values().copied().fold(self.reveal_px.min(2), i32::min)
+    }
+    pub fn guarded(&self, exe: &str, chat: bool, editing: bool) -> bool {
+        self.edge == Edge::Bottom && (self.protects(exe) || self.chat_guard && (chat || editing))
+    }
+    pub fn effective_reveal(&self, exe: &str, guarded: bool) -> i32 {
+        self.app_reveal(exe).unwrap_or(if guarded { self.reveal_px.min(2) } else { self.reveal_px })
+    }
+    pub fn app_delay(&self, exe: &str, depth: i32, guarded: bool) -> Option<u64> {
+        (1..=self.effective_reveal(exe, guarded)).contains(&depth)
+            .then_some(if guarded { self.chat_delay_ms } else { 30 })
     }
     pub fn nudge_reveal(&mut self, pixels: i32) {
         self.reveal_px = self.reveal_px.saturating_add(pixels).clamp(1, Self::REVEAL_MAX);
@@ -401,10 +444,12 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
-            desk_tiles: true,
-            desk_popup: true,
+            desk_folders: false,
+            desk_fan: true,
+            desk_tiles: false,
+            desk_popup: false,
             desk_motion: true,
-            desk_lift: true,
+            desk_lift: false,
             desk_menu: true,
             desk_expand: true,
             desk_size: Size::Normal,
@@ -423,6 +468,7 @@ impl Default for Bar {
             floating_panels: false,
             hide: Hide::Never,
             reveal_px: 6,
+            app_reveal_px: BTreeMap::new(),
             chat_guard: true,
             chat_delay_ms: 350,
             edge_apps: Bar::PLAYERS.iter().map(|(exe,_)| String::from(*exe)).collect(),
@@ -539,6 +585,12 @@ impl Config {
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.reveal_px = self.bar.reveal_px.clamp(1, Bar::REVEAL_MAX);
         self.bar.chat_delay_ms = self.bar.chat_delay_ms.clamp(100, 1000);
+        if !self.bar.app_reveal_px.is_empty() {
+            let entries = std::mem::take(&mut self.bar.app_reveal_px);
+            for (exe, px) in entries {
+                self.bar.set_app_reveal(&exe, Some(px));
+            }
+        }
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -560,6 +612,10 @@ glass = "live"
 tint = 0.44368422
 style = "calm"
 speed = "normal"
+desk_folders = false
+desk_tiles = false
+desk_popup = false
+desk_lift = false
 desk_motion = true
 desk_menu = true
 desk_expand = true
@@ -603,6 +659,63 @@ start_gemini = false
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn per_app_distance_follows_pointer_matches_exe_and_keeps_wait() {
+        let mut bar = Config::parse("[bar]\nreveal_px=129\nchat_delay_ms=450").bar;
+        assert_eq!(bar.app_delay("Discord.exe",3,true),None);
+        bar.set_app_reveal(r"C:\Programs\Discord.exe",Some(16));
+        bar.set_app_reveal("spotify.EXE",Some(1));
+        bar.set_app_reveal("editor.exe",Some(300));
+        for (name,chat,limit,delay) in [
+            ("discord.EXE",true,16,450), ("Spotify.exe",false,1,450),
+            ("editor.exe",false,300,30), ("other.exe",false,129,30),
+        ] {
+            let guarded=bar.guarded(name,chat,false);
+            assert_eq!(bar.app_delay(name,0,guarded),None);
+            assert_eq!(bar.app_delay(name,limit,guarded),Some(delay));
+            assert_eq!(bar.app_delay(name,limit+1,guarded),None);
+        }
+        assert_eq!((bar.max_reveal(),bar.input_strip()),(300,1));
+        assert_eq!(bar.app_delay("editor.exe",260,bar.guarded("editor.exe",false,true)),Some(450));
+        bar.set_app_reveal("Discord.exe",None);
+        assert_eq!(bar.effective_reveal("Discord.exe",true),2);
+        bar.edge=Edge::Top;
+        assert!(!bar.guarded("spotify.exe",true,true));
+        assert_eq!(bar.app_delay("Spotify.exe",1,false),Some(30));
+        assert_eq!(bar.app_delay("Spotify.exe",2,false),None);
+    }
+    #[test]
+    fn per_app_profile_roundtrip_normalises_names_and_keeps_global() {
+        let mut c=Config::parse("[bar]\nreveal_px=1\n[bar.app_reveal_px]\n'abc.exe'=999\n'wrong'=40\n'X:/demo.exe'=0");
+        assert_eq!(c.bar.app_reveal("demo.EXE"),Some(1));
+        assert_eq!(c.bar.app_reveal("abc.exe"),Some(512));
+        c.bar.set_app_reveal("Demo.exe",Some(35));
+        c.bar.nudge_app_reveal("demo.exe",-1);
+        assert_eq!(c.bar.app_reveal_px.len(),2);
+        let saved=toml::to_string_pretty(&c).unwrap();
+        assert!(!saved.contains("X:/"));
+        let mut b=Config::parse(&saved).bar;
+        assert_eq!(b.app_reveal("DEMO.exe"),Some(34));
+        assert_eq!(b.reveal_px,1);
+        b.set_app_reveal("abc.exe",None);
+        b.set_app_reveal("DEMO.exe",None);
+        assert_eq!(b.max_reveal(),1);
+        assert_eq!(b.effective_reveal("demo.exe",false),1);
+    }
+
+    #[test]
+    fn folders_are_opt_in_independent_of_right_click() {
+        for c in [Config::default(),Config::parse(Config::LIZE_DEFAULTS),Config::parse("[look]\ndesk_menu = true")] {
+            assert!(!c.look.desk_folders && !c.look.desk_tiles && !c.look.desk_lift && !c.look.desk_popup);
+            assert!(c.look.desk_motion && c.look.desk_menu && c.look.desk_expand);
+        }
+        let old=Config::parse("[look]\ndesk_tiles=true\ndesk_popup=true\ndesk_lift=true");
+        assert!(!old.look.desk_folders);
+        let mut new=old;
+        new.look.desk_folders=true;
+        let saved=Config::parse(&toml::to_string(&new).unwrap());
+        assert!(saved.look.desk_folders && saved.look.desk_tiles && saved.look.desk_popup);
+    }
     #[test]
     fn desktop_menu_migrates_missing_keys_only() {
         let old = Config::parse("[look]\ndesk_motion = false\n[search]\nfiles = false");

@@ -16,6 +16,20 @@ namespace LizeDesk {
    if(!value)throw new Exception(label);
    Console.WriteLine("OK: "+label);
   }
+  // Record the actual handoff separately from UIA delivery. On some sessions
+  // the WPF fixture receives even an immediate Invoke about two seconds later.
+  static async Task AwaitInvocation(long release,Func<bool> delivered) {
+    while(System.Threading.Interlocked.Read(ref MenuGlass.TestInvokeAt)==0 && Desk.Now-release<700)
+      await Task.Delay(20);
+    long sent=System.Threading.Interlocked.Read(ref MenuGlass.TestInvokeAt);
+    Check(sent>0&&sent>=release&&sent-release<=700,"UIA request sent within 700ms");
+    while(!delivered()&&Desk.Now-sent<3000)await Task.Delay(20);
+    Console.WriteLine("UIA timing: sent {0} ms, delivery {1} ms",sent-release,Desk.Now-sent);
+  }
+  static long StartTiming(){
+    System.Threading.Interlocked.Exchange(ref MenuGlass.TestInvokeAt,0);
+    return Desk.Now;
+  }
   [STAThread] static int Main() {
    SetProcessDPIAware();
    Check(MenuGlass.XamlPopup("Microsoft.UI.Content.PopupWindowSiteBridge")&&MenuGlass.XamlPopup("Xaml_WindowedPopupClass")&&!MenuGlass.XamlPopup("#32768")&&!MenuGlass.XamlPopup("CabinetWClass"),"popup class filter");
@@ -106,12 +120,14 @@ namespace LizeDesk {
      Check(noise==0&&invoked==3,"late command expanded exactly once");
      // Omit the SHOW event completely. Exercise the dispatcher, real
      // window enumeration, UI Automation and same-handle reopen path.
+     long release=StartTiming();
      MenuGlass.TestRelease(hwnd,box);
-     for(int i=0;i<35&&invoked==3;i++)await Task.Delay(20);
+     await AwaitInvocation(release,()=>invoked!=3);
      Check(invoked==4&&noise==0,"missed show notification recovered");
+     release=StartTiming();
      MenuGlass.TestRelease(hwnd,box);
      MenuGlass.TestRelease(hwnd,box);
-     for(int i=0;i<35&&invoked==4;i++)await Task.Delay(20);
+     await AwaitInvocation(release,()=>invoked!=4);
      Check(invoked==5&&noise==0,"reused popup and rapid new click");
      await Task.Delay(950);
      Check(invoked==5&&noise==0,"no duplicate expansion on later probes");
@@ -127,10 +143,11 @@ namespace LizeDesk {
        MenuGlass.TestShowEvent(hwnd);
        if(clickNo%3==0)await Task.Delay(8);
      }
+     release=StartTiming();
      MenuGlass.TestRelease(hwnd,box);
      more.IsEnabled=true;
      MenuGlass.TestShowEvent(hwnd);
-     for(int i=0;i<35&&invoked==5;i++)await Task.Delay(20);
+     await AwaitInvocation(release,()=>invoked!=5);
      Check(invoked==6&&noise==0,"50 rapid reopen events followed by one valid final request");
      await Task.Delay(1050);
      Check(invoked==6&&noise==0,"no delayed second request after rapid reopen");

@@ -1,4 +1,4 @@
-# Smooth LIZE 0.6.5
+# Smooth LIZE 0.6.7
 
 This independent Windows build is based on Smooth v0.6.0 at
 https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f.
@@ -22,7 +22,7 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.5-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.7-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
@@ -38,6 +38,10 @@ and an existing per-user classic menu override. Turning the direct setting
 off removes the mouse hook and disables the XAML fallback.
 No separate startup task, account, profile backup, wallpaper or absolute
 build environment paths are required. A build on another PC may differ in bytes.
+
+For a local preview of per-app distances, use
+`smooth.exe --render settings-bar preview.png ja app-distances`. Add
+`light` for a light preview. Sample values never change the user profile.
 
 ## Release process
 
@@ -57,7 +61,13 @@ is for the application updater. Windows Authenticode is separate.
 Run smooth.exe --verify-package FILE to validate the local pair for that build,
 or smooth.exe --verify-release to check the latest online package without running it.
 
-## Optional integrations in 0.6.5
+## Optional integrations in 0.6.7
+
+Menu/Build.ps1 -TestFolders builds a test-only desktop under dist and checks
+the opt-in, 5 × 3 panel, legacy profile, custom folder and restoration paths.
+The helper skips desktop monitoring and icon generation while the feature is off.
+Use Wizard-QA.exe qa-defaults in a fresh test folder to validate the embedded
+settings without installing the package. This command writes qa-profile/config.toml.
 
 Menu/Build.ps1 -TestModern runs isolated WPF and UI Automation tests.
 Explorer's XAML popup is scoped by process, desktop foreground, class and
@@ -70,9 +80,12 @@ Unknown menus remain native. Test the desktop on a
 standard Windows 11 installation as well as a legacy menu installation.
 
 The optional wizard download is pinned to Glint 1.1.0 from shadijhade/glint.
-No Glint executable is bundled. The optional Japanese catalog in
+No Glint executable is bundled. The wizard asks the installed Smooth binary to
+prepare Japanese after a verified download. The first normal launch checks
+installed Glint as well. Preserve the user's language and opt-out marker.
+The Japanese catalog in
 Smooth/crates/platform/src/glint-ja.po contains the MIT notice and English
 message IDs from Glint v1.1.0. Preserve the notice when refreshing translations.
 Verify the full set of keys and placeholder counts against locales/zh-CN.po. Verify the URL, length, and SHA-256 against the
 official release when changing the pin. Update the browser link in the
-General settings view as well.
+shell action handler as well.
