@@ -33,6 +33,21 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
+        Menu::Ime => {
+            let mut v = vec![i(QUESTION, "日本語 IME", Act::None)];
+            for mode in smooth_platform::ime::Mode::ALL {
+                v.push(i(NONE, mode.label(), Act::Ime(Some(mode))));
+            }
+            v.extend([
+                None,
+                i(g::ADD, "単語の追加", Act::AddWord),
+                i(g::APPS, "IME パッドなどの全機能", Act::Ime(None)),
+                None,
+                i(g::SETTINGS, "日本語 IME の設定", Act::Url("ms-settings:regionlanguage-jpnime".into())),
+                i(g::GLOBE, "言語と地域", Act::Url("ms-settings:regionlanguage".into())),
+            ]);
+            v
+        }
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
@@ -163,7 +178,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
-    (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
+    let width = w.ceil() + 68.0;
+    (if *m == Menu::Ime { width.max(238.0) } else { width }, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
@@ -178,7 +194,30 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         let r = a.cut_top(ROW);
         if i.glyph == QUESTION {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
+            if *m == Menu::Ime {
+                let badge = rect(r.x + r.w - 42.0, r.cy() - 10.0, 32.0, 20.0);
+                ui.p.fill(badge, 8.0, c.accent.alpha(0.14));
+                ui.center("JA", badge, 11.0, 600, c.text);
+            }
             continue;
+        }
+        if let Act::Ime(Some(mode)) = &i.act {
+            let selected = ui.st.ime_mode == Some(*mode);
+            let mark = mode.mark();
+            let mut q = r.inset(11.0, 0.0);
+            if selected {
+                ui.p.fill(r, 11.0, c.accent.alpha(0.16));
+                ui.p.icon(g::CHECK, q.cut_right(18.0), 14.0, c.accent);
+            }
+            let label = if selected { format!("{}、選択中", i.label) } else { i.label.clone() };
+            ui.spot(r, &label, 11.0, i.act);
+            ui.center(mark, q.cut_left(16.0), 15.0, 600, if selected { c.accent } else { c.dim });
+            q.cut_left(12.0);
+            ui.text(&i.label, q, 13.0, if selected { 600 } else { 400 }, c.text);
+            continue;
+        }
+        if matches!(i.act, Act::Ime(None)) {
+            ui.p.icon(g::WINDOW, r.inset(11.0,0.0).cut_right(18.0), 12.0, c.dim);
         }
         ui.spot(r, &i.label, 11.0, i.act);
         let mut q = r.inset(11.0, 0.0);

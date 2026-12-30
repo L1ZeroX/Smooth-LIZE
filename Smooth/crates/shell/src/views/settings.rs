@@ -306,7 +306,7 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.toggle(super::classic::label("Input language", "入力言語を表示"),
-                super::classic::label("Show the keyboard language beside the clock. Switch with Win + Space.", "時計の横に JA や ENG を表示します。Win＋Space で切り替えます"),
+                super::classic::label("Click the Japanese input indicator to choose an IME mode.", "時計横の「あ／A」をクリックして日本語の入力モードを選べます"),
                 cfg.bar.input_language, |c| c.bar.input_language ^= true);
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(

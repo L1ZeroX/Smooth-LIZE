@@ -279,7 +279,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
+                    s.alt = if matches!(s.act, Act::Open(What::Menu(Menu::Ime))) {
+                        Act::Open(What::Menu(Menu::Ime))
+                    } else { Act::Open(What::Menu(Menu::Bar)) };
                     s.detail = detail;
                 }
             };
@@ -310,7 +312,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
-            if st.cfg.bar.input_language {
+            if st.cfg.bar.input_language && st.keyboard.0 & 0x03ff == 0x11 {
+                let (mark, label) = st.ime_mode.map_or(("JA", "入力モードを選択"), |mode| (mode.mark(), mode.label()));
+                chunk(f, "日本語 IME", format!("{label}  ·  クリックで切り替え"), Act::Open(What::Menu(Menu::Ime)), &mut |f| {
+                    f.add(27.0, |ui, r| ui.center(mark, r, 15.0, 600, c.text));
+                });
+            } else if st.cfg.bar.input_language {
                 let title = super::classic::label("Input language", "入力言語");
                 let hint = super::classic::label("Switch with Win + Space", "Win＋Space で切り替え");
                 chunk(f, title, format!("{}  ·  {}", st.keyboard.1, hint), Act::Url("ms-settings:regionlanguage".into()), &mut |f| {

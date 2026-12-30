@@ -22,6 +22,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    ImeRead(os::ime::Target, Option<os::ime::Mode>),
+    ImeDone(bool),
     SweepFinished(i32),
     RunDialogFailed,
     RunPicked(isize, smooth_core::Rect, String),
@@ -437,6 +439,16 @@ pub fn run_dialog(link: &Link) {
 }
 
 /// Keep local refreshes independent of remote sources and slow providers.
+pub fn ime_reader(link: &Link) -> std::sync::mpsc::SyncSender<os::ime::Target> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<os::ime::Target>(1);
+    let link = link.clone();
+    thread("IME status", move || {
+        for target in rx {
+            link.send(Msg::ImeRead(target, target.mode()));
+        }
+    });
+    tx
+}
 pub fn codex_worker(link: &Link) -> std::sync::mpsc::SyncSender<()> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let link = link.clone();

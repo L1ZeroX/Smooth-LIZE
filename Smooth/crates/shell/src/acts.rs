@@ -33,12 +33,28 @@ impl App {
         }
     }
     pub fn act(&mut self, a: Act, at: At) {
+        let ime_target = self.ime_target;
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
             self.close_menu();
         }
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::AddWord => {
+                let dir = std::env::var_os("SystemRoot").map(std::path::PathBuf::from);
+                if let Some(path) = dir.map(|p| p.join(r"System32\IME\IMEJP\IMJPDCT.EXE")).filter(|p| p.is_file()) {
+                    self.act(Act::Url(path.to_string_lossy().into_owned()), at);
+                } else {
+                    self.say("日本語 IME", "Microsoft IME の単語登録ツールが見つかりません。");
+                }
+            }
+            Act::Ime(choice) => {
+                if self.run.hands_off { return; }
+                let link = self.link.clone();
+                util::thread("IME choice", move || {
+                    link.send(jobs::Msg::ImeDone(ime_target.is_some_and(|target| target.apply(choice))));
+                });
+            }
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {

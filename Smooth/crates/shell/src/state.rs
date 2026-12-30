@@ -60,6 +60,7 @@ pub enum Quick {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
+    Ime,
     App(String),
     StartApp(String),
     /// Asks first: many uninstallers do not.
@@ -164,6 +165,8 @@ pub enum Claude {
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    Ime(Option<os::ime::Mode>),
+    AddWord,
     None,
     Open(What),
     Toggle(What),
@@ -389,6 +392,7 @@ pub struct State {
     /// Local time in seconds.
     pub now: i64,
     pub keyboard: (u16, String),
+    pub ime_mode: Option<os::ime::Mode>,
     pub user: String,
 
     pub apps: Vec<os::apps::App>,
@@ -497,6 +501,7 @@ impl State {
             accent,
             now,
             keyboard: (0, "–".into()),
+            ime_mode: None,
             user: String::new(),
             apps: vec![],
             wins: vec![],

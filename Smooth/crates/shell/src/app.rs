@@ -196,6 +196,9 @@ pub struct App {
     pub soft: bool,
     /// Whose keyboard it was before a panel took it.
     pub before: isize,
+    pub ime_target: Option<smooth_platform::ime::Target>,
+    ime_reader: std::sync::mpsc::SyncSender<smooth_platform::ime::Target>,
+    ime_last: Option<smooth_platform::ime::Target>,
     active: bool,
     tray_menu: Option<TrayMenu>,
     passing: Option<Passing>,
@@ -294,6 +297,9 @@ impl App {
             loader: Loader::new(&link),
         };
         let mut a = App {
+            ime_reader: jobs::ime_reader(&link),
+            ime_target: None,
+            ime_last: None,
             gfx,
             st,
             motion: Motion::default(),
@@ -954,7 +960,18 @@ impl App {
             self.cancel(Tick::InputLanguage);
             return;
         }
+        if matches!(self.shown.menu.as_ref().map(|p| &p.what), Some(What::Menu(Menu::Ime))) {
+            self.after(Tick::InputLanguage, 350);
+            return;
+        }
         if let Some(id) = util::foreground_language() {
+            let target = if id & 0x3ff == 0x11 { smooth_platform::ime::target() } else { None };
+            if target != self.ime_last {
+                self.ime_last = target;
+                self.st.ime_mode = None;
+                self.dirty |= topic::CLOCK;
+            }
+            if let Some(t) = target { let _ = self.ime_reader.try_send(t); }
             if id != self.st.keyboard.0 {
                 self.st.keyboard = (id, util::keyboard_label(id));
                 self.dirty |= topic::CLOCK;
@@ -1085,6 +1102,16 @@ impl App {
                     self.say("ファイル名を指定して実行", "名前やパスを確認してください。");
                 }
                 self.dirty |= topic::VIEW;
+            }
+            Msg::ImeRead(target, mode) => {
+                if self.ime_last == Some(target) && st.ime_mode != mode && smooth_platform::ime::target() == Some(target) {
+                    st.ime_mode = mode;
+                    self.dirty |= topic::CLOCK;
+                }
+            }
+            Msg::ImeDone(ok) => {
+                self.sync_input_language();
+                if !ok { self.say("日本語 IME", "入力欄をクリックしてから、もう一度お試しください。"); }
             }
             Msg::SweepFinished(code) => {
                 st.sweeping = false;
@@ -1970,12 +1997,24 @@ impl App {
         self.st.drafts.remove(&Field::WifiPassword);
     }
     pub fn close_menu(&mut self) {
-        if self.shown.menu.take().is_some() {
+        if let Some(menu) = self.shown.menu.take() {
+            if menu.what == What::Menu(Menu::Ime) {
+                let previous = self.ime_target.take().map_or(self.before, |t| t.window);
+                if previous != 0 && self.screens.iter().any(|s| s.input == wins::foreground()) && wins::exists(previous) {
+                    wins::front(previous);
+                }
+                self.before = 0;
+                self.after(Tick::InputLanguage, 100);
+            }
             self.focus = None;
             self.dirty |= topic::VIEW;
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
+        if what == What::Menu(Menu::Ime) {
+            self.ime_target = smooth_platform::ime::target();
+            if self.ime_target != self.ime_last { self.st.ime_mode = None; }
+        }
         self.clear_tray_menu();
         self.shown.tip = None;
         self.cancel(Tick::Tip);

@@ -117,6 +117,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "ime" | "ime-ascii" | "ime-unavailable" | "keyboard-ime" => {
+            st.cfg.bar.input_language = true;
+            st.keyboard = (0x0411, "JA".into());
+            st.ime_mode = match name {
+                "ime-ascii" => Some(os::ime::Mode::Ascii),
+                "ime-unavailable" => None,
+                _ => Some(os::ime::Mode::Hira),
+            };
+            if name == "keyboard-ime" { return Some(vec![What::Island(Island::Status)]); }
+            What::Menu(Menu::Ime)
+        }
         "keyboard-ja" | "keyboard-en" => {
             let id = if name == "keyboard-ja" { 0x0411 } else { 0x0809 };
             st.cfg.bar.input_language = true;
@@ -727,4 +738,52 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st
+}
+
+
+// Exercise the real Windows compositor and hit testing without creating a desktop window,
+// launching a shortcut or touching the user's taskbar.
+#[cfg(test)]
+#[test]
+fn ime_native_surfaces() -> Result<()> {
+    use crate::surface::{Cx, Surface};
+    use smooth_compose::{parts::Lens, Backdrop, GlassStyle};
+    use smooth_core::config::Edge;
+    use smooth_motion::Motion;
+    unsafe { RoInitialize(RO_INIT_SINGLETHREADED)?; }
+    let _queue=unsafe{CreateDispatcherQueueController(DispatcherQueueOptions{dwSize:size_of::<DispatcherQueueOptions>() as u32,threadType:DQTYPE_THREAD_CURRENT,apartmentType:DQTAT_COM_STA})?};
+    let gfx = Gfx::new()?;
+    let lens = Lens::new(&gfx)?;
+    for (edge, dark, scale, reduced) in [(Edge::Bottom,true,1.0,false), (Edge::Top,false,1.5,false), (Edge::Bottom,false,1.25,true)] {
+        let ctx = Ctx { monitor: 1, apps: 10, w: 1280., h: 720. };
+        let style = GlassStyle::new(&gfx, Backdrop::Solid, scale, 0.6)?;
+        let motion = Motion { reduced, ..Default::default() };
+        for view in ["ime","ime-ascii","ime-unavailable","keyboard-ime","keyboard-en"] {
+            let mut st = demo(dark,None,None);
+            st.cfg.bar.edge = edge;
+            let what = pick(&mut st,view).unwrap().remove(0);
+            let cx = Cx { gfx: &gfx, st: &st, ctx, scale, motion, lens: &lens };
+            let (w,h) = views::size(&st,&gfx.shared,ctx,&what);
+            let rect = rect(20.,60.,w,h);
+            let mut surface = Surface::new(&cx, &style, (ctx.w*scale,ctx.h*scale), &what, rect, (0.5,1.0))?;
+            if what==What::Menu(Menu::Ime) {
+                assert_eq!(surface.page.out.spots.len(),9);
+                for (i,mode) in os::ime::Mode::ALL.into_iter().enumerate() {
+                    let spot=&surface.page.out.spots[i];
+                    assert!(matches!(spot.act,Act::Ime(Some(m)) if m==mode));
+                    assert_eq!(spot.label.contains("選択中"), st.ime_mode==Some(mode));
+                    let point=(spot.r.cx(),spot.r.cy());
+                    let place=surface.page.hit(point.0,point.1).unwrap();
+                    surface.page.hover(&cx,Some(place))?;
+                    surface.page.hover(&cx,None)?;
+                    assert_eq!(surface.page.hit(point.0,point.1),Some(place));
+                }
+            } else if view.starts_with("keyboard-") {
+                let jp=surface.page.out.spots.iter().find(|s| matches!(s.act,Act::Open(What::Menu(Menu::Ime))));
+                assert_eq!(jp.is_some(), view=="keyboard-ime");
+                if let Some(s)=jp {assert!(matches!(s.alt, Act::Open(What::Menu(Menu::Ime))))}
+            }
+        }
+    }
+    Ok(())
 }

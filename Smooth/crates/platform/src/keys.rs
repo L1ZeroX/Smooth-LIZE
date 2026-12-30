@@ -328,6 +328,12 @@ fn mask_key() -> bool {
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
+/// Microsoft Japanese IME's own context menu. Never send a chord over a held modifier.
+pub(crate) fn ime_options() -> bool {
+    if busy() || unsafe { GetAsyncKeyState(VK_CONVERT.0 as i32) } < 0 { return false; }
+    let keys = [press(VK_CONTROL,false), press(VK_CONVERT,false), press(VK_CONVERT,true), press(VK_CONTROL,true)];
+    unsafe { SendInput(&keys, size_of::<INPUT>() as i32) == 4 }
+}
 /// Press Ctrl+V for the user.
 pub fn paste() {
     unsafe {
