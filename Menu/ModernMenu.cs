@@ -104,10 +104,10 @@ namespace LizeDesk {
     if(f==IntPtr.Zero)return false;
     uint fp;GetWindowThreadProcessId(f,out fp);
     if(fp!=pid)return false;
-    if(Desktop(f))return true;
+    if(Desktop(f))return desktopEnabled;
     if(f!=w && GetAncestor(f,2)!=w)return false;
     IntPtr parent=GetWindow(w,4); // GW_OWNER
-    return parent!=IntPtr.Zero&&Desktop(parent);
+    return desktopEnabled&&parent!=IntPtr.Zero&&Desktop(parent);
   }
   static bool Pressed(int key){
 #if TEST
@@ -116,8 +116,8 @@ namespace LizeDesk {
     return GetAsyncKeyState(key)<0;
 #endif
   }
-  static bool CancelKeys() {
-    return Pressed(16)||Pressed(27)||Pressed(1)||
+  static bool CancelKeys(bool allowReleaseShift=false) {
+    return (Pressed(16)&&!allowReleaseShift)||Pressed(27)||Pressed(1)||
      Pressed(17)||Pressed(18)||Pressed(91)||Pressed(92);
   }
   internal static bool SameBounds(Box a,Box b){
@@ -127,25 +127,33 @@ namespace LizeDesk {
     return b.W>=105&&b.W<=1800&&b.H>=65&&b.H<=6000&&
      x>=b.L-80&&x<=b.R+80&&y>=b.T-80&&y<=b.B+80;
   }
+  // Absolute offsets from the click (discovery) or SHOW (accessibility).
+  // Skip missed ticks instead of adding the cost of every slow UIA call to
+  // the waits or issuing several synchronous requests to catch up.
+  static readonly int[] handoffAt={0,12,24,45,85,160,300,560,900};
+  static int NextHandoffDelay(ref int index,long elapsed){
+    if(index==0){index++;return 0;}
+    while(index<handoffAt.Length&&handoffAt[index]<=elapsed)index++;
+    return index==handoffAt.Length?-1:handoffAt[index++]-(int)elapsed;
+  }
   // A missed SHOW event must not leave the user at "Show more options".
   // Only run after an unmodified click in the desktop view. No idle polling.
   static void RecoverAfterClick(uint pid,int x,int y,int epoch){
-    long until=Desk.Now+1100;
+    long start=Desk.Now,until=start+1100;
     timer.Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate{
      if(epoch!=Direct.Epoch||!expandEnabled||Desk.Now>until)return;
      StopRecovery();
      var wait=new DispatcherTimer(DispatcherPriority.Input);
      recovery=wait;
-     int[] intervals={16,50,125,240,420};
      int index=0;
-     wait.Interval=TimeSpan.FromMilliseconds(intervals[0]);
+     wait.Interval=TimeSpan.FromMilliseconds(NextHandoffDelay(ref index,Desk.Now-start));
      wait.Tick+=delegate{
       wait.Stop();
       try{
        if(wait!=recovery)return;
        recovery=null;
        if(!expandEnabled||epoch!=Direct.Epoch||Desk.Now>until)return;
-       if(CancelKeys()&&!Direct.RecentRelease)return;
+       if(CancelKeys(Direct.RecentRelease)||modernEpoch==epoch&&invoked)return;
        uint shell;
        if(owner==IntPtr.Zero||GetWindowThreadProcessId(owner,out shell)==0||shell!=pid)return;
        IntPtr candidate=IntPtr.Zero;
@@ -162,7 +170,8 @@ namespace LizeDesk {
         ModernEvent(0x8002,candidate,0,0);
         if(modernHwnd==candidate&&modernEpoch==epoch&&invoked)return;
        }
-       if(++index<intervals.Length&&epoch==Direct.Epoch){recovery=wait;wait.Interval=TimeSpan.FromMilliseconds(intervals[index]);wait.Start();}
+       int delay=NextHandoffDelay(ref index,Desk.Now-start);
+       if(delay>=0&&epoch==Direct.Epoch){recovery=wait;wait.Interval=TimeSpan.FromMilliseconds(delay);wait.Start();}
       }catch(Exception){} // No synthetic click or command when the shell is changing.
      };
      wait.Start();
@@ -170,9 +179,13 @@ namespace LizeDesk {
   }
   // Visibility, focus and the accessible item tree are often published at
   // different times. An incomplete snapshot isn't a cancellation.
-  internal static bool RetryPopup(Func<bool> current,Func<bool> attempt,Action<int> pause){
-    foreach(int delay in new[]{0,25,55,100,160,245,360}){
-     if(!current())return false;
+  internal static bool RetryPopup(Func<bool> current,Func<bool> attempt,Action<int> pause,Func<long> clock=null){
+    if(clock==null)clock=()=>Desk.Now;
+    long start=clock();
+    int index=0;
+    while(current()){
+     int delay=NextHandoffDelay(ref index,clock()-start);
+     if(delay<0)return false;
      if(delay!=0)pause(delay);
      if(!current())return false;
      try{if(attempt())return true;}
@@ -187,14 +200,25 @@ namespace LizeDesk {
       if(w==modernHwnd&&!IsWindowVisible(w))ModernStop();
       return;
     }
-    if(!IsShellPopup(w)||(CancelKeys()&&!Direct.RecentRelease))return;
+    if(!IsShellPopup(w)||CancelKeys(Direct.RecentRelease))return;
     // A WinEvent may have been raised by a different thread within Explorer.
     uint source;tid=GetWindowThreadProcessId(w,out source);
-    uint pid;GetWindowThreadProcessId(owner,out pid);
-    if(tid==0||source!=pid||pid==0||!OnDesktop(w,pid))return;
+    uint pid=source;
+    if(tid==0||pid==0)return;
+    Site folder=null;
+    if(!OnDesktop(w,pid)){
+      folder=CurrentSite(pid,true);
+      if(folder!=null&&folder.Kind==Surface.Folder){
+        var mouse=System.Windows.Forms.Cursor.Position;
+        var gui=new Info{cb=Marshal.SizeOf(typeof(Info))};
+        if(!FolderPoint(folder.Root,mouse)&&(!GetGUIThreadInfo(0,ref gui)||!InView(gui.focus,folder.Root)))return;
+      }else{
+        folder=null;
+        if(pid!=shellProcess||!desktopEnabled||!Desktop(GetWindow(w,4)))return;
+      }
+    }
     int epoch=Direct.Epoch;
     if(Busy(modernHwnd,modernEpoch,w,epoch,probing,invoked))return;
-    if(Pressed(2))return;
     modernHwnd=w;modernEpoch=epoch;probing=true;invoked=false;
     int ticket=Interlocked.Increment(ref modernGeneration);
     long limit=Desk.Now+1250;
@@ -214,7 +238,7 @@ namespace LizeDesk {
       Func<bool> live=delegate{
        uint process;
        return current()&&GetWindowThreadProcessId(w,out process)==tid&&process==pid&&IsWindowVisible(w)&&
-        IsShellPopup(w)&&!CancelKeys()&&OnDesktop(w,pid);
+        IsShellPopup(w)&&!Pressed(2)&&!CancelKeys()&&(folder!=null?folder.Active():OnDesktop(w,pid));
       };
       requested=RetryPopup(current,delegate{
        if(!live())return false;

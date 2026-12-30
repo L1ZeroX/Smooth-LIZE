@@ -81,13 +81,13 @@ namespace LizeDesk {
       if(msg.Msg==0x84||msg.Msg==0x21){msg.Result=new IntPtr(msg.Msg==0x84?-1:3);return;}
       base.WndProc(ref msg);
     }
-    internal bool Reveal(Box b){
+    internal bool Reveal(Box b,bool useWallpaper){
       if(Handle==IntPtr.Zero||b.W<1||b.W>1300||b.H<1||b.H>5000)return false;
       var p=new Point(b.L,b.T);var from=new Point();var size=new Size(b.W,b.H);
       using(var bmp=new Bitmap(b.W,b.H)){
         using(var g=Graphics.FromImage(bmp)){
           g.Clear(Look.Active.Night?Color.FromArgb(33,31,37):Color.FromArgb(235,235,240));
-          if(image!=null){
+          if(useWallpaper&&image!=null){
             var bounds=mode==22?SystemInformation.VirtualScreen:Screen.FromPoint(new Point(b.L+b.W/2,b.T+b.H/2)).Bounds;
             double sx=bounds.Width/(double)image.Width,sy=bounds.Height/(double)image.Height;
             if(mode!=2)sx=sy=mode==6?Math.Min(sx,sy):Math.Max(sx,sy);

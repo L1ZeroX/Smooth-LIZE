@@ -104,7 +104,7 @@ namespace LizeDesk {
      Init();
      try{
        var cp=new CreateParams{
-         Caption="LIZE folder glass",Style=unchecked((int)0x80000000),
+         Caption="LIZE menu glass",Style=unchecked((int)0x80000000),
          ExStyle=0x00200000|0x00000080|0x08000000|0x00000020|0x00080000,
          X=0,Y=0,Width=1,Height=1
        };
@@ -126,7 +126,7 @@ namespace LizeDesk {
    int px,py,pw,ph;
    internal void PlaceBehind(IntPtr frame,int x,int y,int w,int h,float corner=0){
      if(w<3||h<3||(w==pw&&h==ph&&x==px&&y==py))return;
-     shape.Size=new Vector2(w,h);shape.CornerRadius=new Vector2(corner>0?corner:FolderWindow.Radius*(float)w/FolderWindow.PanelWidth);
+     shape.Size=new Vector2(w,h);shape.CornerRadius=new Vector2(corner>0?corner:18f);
      surface.Size=shape.Size;
      if(!SetWindowPos(Handle,frame,x,y,w,h,0x0010|0x0040|0x0200))throw new InvalidOperationException("Glass placement");
      px=x;py=y;pw=w;ph=h;

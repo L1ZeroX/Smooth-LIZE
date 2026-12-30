@@ -1,4 +1,4 @@
-// Smooth LIZE 0.6.9 - menu companion, GPL-3.0-only
+// Smooth LIZE 0.7.2 - menu companion, GPL-3.0-only
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 [assembly:System.Reflection.AssemblyTitle("Smooth LIZE Menu")]
-[assembly:System.Reflection.AssemblyVersion("0.6.9.0")]
+[assembly:System.Reflection.AssemblyVersion("0.7.2.0")]
 namespace LizeDesk {
  internal static partial class Desk {
   internal static readonly string Bin=AppDomain.CurrentDomain.BaseDirectory;
@@ -25,10 +25,10 @@ namespace LizeDesk {
    if(args.Length!=1)return 2;
    try{
     if(args[0]=="--verify"){
-      var cfg=Path.Combine(Tiles.Home,"config.toml");
+      var cfg=Path.Combine(ShellArt.Home,"config.toml");
       if(!File.Exists(cfg)||!Look.Reload(true))return 3;
       return Look.Active.Menu&&Look.Active.Expand&&Look.Active.Motion&&Look.Active.Night&&Look.Active.Calm&&
-        !Look.Active.Folders&&!Look.Active.Lift&&!Look.Active.TilesOn&&!Look.Active.Popup?0:4;
+        !Look.Active.Lift?0:4;
     }
     int pid;if(!int.TryParse(args[0],out pid))return 2;
     using(var main=Process.GetProcessById(pid)){
@@ -42,22 +42,23 @@ namespace LizeDesk {
       var deskName=@"Local\LIZE.Desktop."+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
       Action poll=delegate{
         if(main.HasExited){t.Stop();MenuGlass.Watch(IntPtr.Zero);app.Shutdown();return;}
-        if(Look.Reload())MenuGlass.Close();
+        Look.Reload();
         Mutex other;
         if(Mutex.TryOpenExisting(deskName,out other)) {
             other.Dispose();
-            FolderMode(false);
+            HoverMode(false);
             // The existing desktop helper paints classic menus. Only bridge new ones.
             MenuGlass.Watch(GetShellWindow(),true);
             return;
         }
-        FolderMode(true);
+        HoverMode(true);
         MenuGlass.Watch(GetShellWindow());
       };
       Look.Reload(true);
+      hover.Tick+=CheckHover;
       t.Tick+=delegate{poll();};
       app.Startup+=delegate{t.Start();poll();};
-      app.Exit+=delegate{t.Stop();MenuGlass.Watch(IntPtr.Zero);FolderShutdown();};
+      app.Exit+=delegate{t.Stop();MenuGlass.Watch(IntPtr.Zero);HoverMode(false);};
       return app.Run();
      }
     }

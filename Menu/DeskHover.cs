@@ -49,7 +49,6 @@ namespace LizeDesk {
     public Rectangle Bounds;
     public int Side;
     public BitmapSource Art;
-    public Pocket.Snapshot Folder;
     public int Id;
     public int Mid {get{return Bounds.Left+Bounds.Width/2;}}
     public int Top {get{return Bounds.Top+1;}}
@@ -67,7 +66,7 @@ namespace LizeDesk {
     }finally{foreach(var c in new[]{folder,doc,browser,windows,shell})Release(c);}
   }
   static void Release(object o){if(o!=null&&Marshal.IsComObject(o))Marshal.ReleaseComObject(o);}
-  sealed class Saved{internal string Name;internal int Pixels;internal long Until;internal BitmapSource Art;internal Pocket.Snapshot Folder;internal Look Style;}
+  sealed class Saved{internal string Name;internal int Pixels;internal long Until;internal BitmapSource Art;internal Look Style;}
   static readonly Dictionary<int,Saved> cache=new Dictionary<int,Saved>();
   static int imageSize;
   static long readSize;
@@ -103,27 +102,16 @@ namespace LizeDesk {
       if(!cache.TryGetValue(id,out old)||old.Until<=Desk.Now||old.Name!=name||old.Pixels!=pixels||old.Style!=Look.Active){
         items=Items();item=((dynamic)items).Item(id-1);
         if(item==null||!String.Equals(name,(string)((dynamic)item).Name,StringComparison.OrdinalIgnoreCase))return null;
-        var art=Tiles.ShellArt(item,pixels);if(art==null)return null;
+        var art=ShellArt.Cached(item,pixels);if(art==null)return null;
         if(cache.Count>=32&&!cache.ContainsKey(id)){
           long time=long.MaxValue;int remove=0;
           foreach(var k in cache)if(k.Value.Until<time){remove=k.Key;time=k.Value.Until;}
           cache.Remove(remove);
         }
-        Pocket.Snapshot folder=null;
         var look=Look.Active;
-        if(look.Fan&&look.TilesOn&&look.Motion){
-          try{
-            string path=((dynamic)item).Path;
-            if(Desk.Listed(path)&&Tiles.Safe(path)&&Tiles.Managed(path)){
-              var contents=Tiles.Contents(path);
-              folder=new Pocket.Snapshot(path,contents,look.Night);
-              if(!Tiles.Current(path,contents))Desk.RefreshLater(path,contents);
-            }
-          }catch(Exception e){Desk.Log("Fan preview "+e.GetType().Name);}
-        }
-        old=cache[id]=new Saved{Name=name,Pixels=pixels,Until=Desk.Now+16000,Art=art,Style=look,Folder=folder};
+        old=cache[id]=new Saved{Name=name,Pixels=pixels,Until=Desk.Now+16000,Art=art,Style=look};
       }
-      return new Item{Side=side,Bounds=r,Id=id,Art=old.Art,Folder=old.Folder};
+      return new Item{Side=side,Bounds=r,Id=id,Art=old.Art};
     }finally{Release(item);Release(items);Release(a);}
   }
 
@@ -132,7 +120,6 @@ namespace LizeDesk {
     readonly Grid host=new Grid{IsHitTestVisible=false};
     readonly Border pad=new Border{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top};
     readonly Image picture=new Image{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,Stretch=Stretch.Uniform};
-    readonly Pocket pocket=new Pocket{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top};
     readonly TranslateTransform offset=new TranslateTransform();
     readonly ScaleTransform scale=new ScaleTransform();
     readonly DispatcherTimer retire=new DispatcherTimer();
@@ -153,21 +140,16 @@ namespace LizeDesk {
       var group=new TransformGroup();group.Children.Add(scale);group.Children.Add(offset);
       picture.RenderTransform=group;picture.RenderTransformOrigin=new System.Windows.Point(.5,.5);
       RenderOptions.SetBitmapScalingMode(picture,BitmapScalingMode.HighQuality);
-      pocket.RenderTransform=group;pocket.RenderTransformOrigin=new System.Windows.Point(.5,.5);
-      host.Children.Add(pad);host.Children.Add(picture);host.Children.Add(pocket);source.RootVisual=host;
+      host.Children.Add(pad);host.Children.Add(picture);source.RootVisual=host;
       retire.Tick+=delegate{Hide();};
     }
     static IntPtr Filter(IntPtr w,int msg,IntPtr a,IntPtr b,ref bool handled){
       if(msg==0x84||msg==0x21){handled=true;return new IntPtr(msg==0x84?-1:3);}
       return IntPtr.Zero;
     }
-    double dy,dx,skew,focus=1;
+    double dy,dx,focus=1;
     internal void Follow(Item item,Point p){
       double k=View.Lens((p.X-item.Mid)/(item.Side*1.35),(p.Y-item.Top-item.Side*.5)/(item.Side*1.35));
-      if(pocket.Model!=null){
-        double angle=Math.Max(-1,Math.Min(1,(p.X-item.Mid)*2.0/item.Side));
-        if(Math.Abs(angle-skew)>.04){skew=angle;pocket.Pose(lift.Value,skew);}
-      }
       if(Math.Abs(focus-k)<.016)return;
       focus=k;
       scale.ScaleX=scale.ScaleY=1+.105*focus*Math.Max(0,Math.Min(1.17,lift.Value));
@@ -175,28 +157,18 @@ namespace LizeDesk {
     void Paint(double value){
       double up=Math.Max(0,Math.Min(1.17,value));
       offset.Y=dy*up;offset.X=dx*up;
-      if(pocket.Model!=null)pocket.Pose(up,skew);
       scale.ScaleX=scale.ScaleY=1+.105*focus*up;
       shade.Opacity=(Look.Active.Night?.62:.38)*up;
     }
     internal void Layout(Item item){
       double f=source.CompositionTarget.TransformFromDevice.M11;
       var screen=System.Windows.Forms.Screen.FromPoint(new Point(item.Mid,item.Top)).Bounds;
-      int s=item.Side,margin=item.Folder==null?Math.Max(10,s/3):s+4,edge=screen.Top;
+      int s=item.Side,margin=Math.Max(10,s/3),edge=screen.Top;
       Width=s+margin*2;Height=Width;Left=item.Mid-Width/2;Top=item.Top-margin;
       host.Width=Width*f;host.Height=Height*f;
       dy=-Math.Max(0,Math.Min(s*.117,item.Top-edge-.055*s))*f;
       picture.Width=picture.Height=s*f;picture.Margin=new Thickness(0,margin*f,0,0);
-      picture.Source=item.Art;dx=0;skew=0;
-      pocket.Model=item.Folder;pocket.Visibility=item.Folder==null?Visibility.Collapsed:Visibility.Visible;
-      picture.Visibility=item.Folder!=null?Visibility.Collapsed:Visibility.Visible;
-      pad.Visibility=picture.Visibility;
-      if(item.Folder!=null){
-        // Shift away from the top and side edges instead of cropping the cards.
-        dy=Math.Max(dy,(edge+s*.37-item.Top)*f);
-        if(screen.Contains(item.Mid,item.Top))dx=(Math.Max(screen.Left+s*.87,Math.Min(screen.Right-s*.87,item.Mid))-item.Mid)*f;
-        pocket.Width=pocket.Height=s*f;pocket.Margin=new Thickness(0,margin*f,0,0);pocket.Pose(0,0);
-      }
+      picture.Source=item.Art;dx=0;
       shade.BlurRadius=s*.25*f;shade.ShadowDepth=s*.115*f;picture.Effect=shade;
       pad.Width=(s+12)*f;pad.Height=(s+8)*f;pad.Margin=new Thickness(0,(margin-6)*f,0,0);
       pad.CornerRadius=new CornerRadius(Math.Min(16,s*.27)*f);pad.BorderThickness=new Thickness(f);
@@ -220,7 +192,7 @@ namespace LizeDesk {
       retire.Interval=TimeSpan.FromMilliseconds(148/Look.Active.Speed);retire.Start();
     }
     internal void Hide(){
-      retire.Stop();ShowWindow(Handle,0);picture.Source=null;pocket.Model=null;shownId=0;
+      retire.Stop();ShowWindow(Handle,0);picture.Source=null;shownId=0;
       lift.Reset(0);host.BeginAnimation(UIElement.OpacityProperty,null);
     }
     public void Dispose(){retire.Stop();source.Dispose();}

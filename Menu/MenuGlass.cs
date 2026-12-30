@@ -49,25 +49,51 @@ namespace LizeDesk {
   static IntPtr owner,events,objects;
   static readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Input);
   static readonly List<Skin> live=new List<Skin>();
-  sealed class Retry { internal uint Thread;internal long At,Until; }
+  // Keep the request alive while Explorer is changing focus, measuring its
+  // items or releasing its modifier. Never extend the deadline on a duplicate.
+  internal sealed class Retry {
+    internal readonly uint Thread;
+    internal readonly long Since;
+    internal readonly System.Drawing.Point Click;
+    internal long At;
+    internal int Attempts;
+    internal bool Refresh;
+    internal Site Target;
+    internal Retry(uint tid,long now,System.Drawing.Point click){Thread=tid;Since=now;Click=click;At=now;}
+    internal bool Expired(long now){return now-Since>=480;}
+    internal bool Bypass(long now,bool shift){return shift&&now-Since>=80;}
+    internal bool Due(long now,bool visible,bool inScope,bool shift){
+      if(Expired(now)||now<At||!visible||!inScope||shift)return false;
+      At=now+(Attempts<2?15:Attempts<4?32:65);Attempts++;
+      return true;
+    }
+  }
   static readonly Dictionary<IntPtr,Retry> pending=new Dictionary<IntPtr,Retry>();
   static readonly HashSet<IntPtr> building=new HashSet<IntPtr>();
-  static void Queue(IntPtr w,uint tid){
-    if(pending.ContainsKey(w))return;
-    pending[w]=new Retry{Thread=tid,At=Desk.Now+18,Until=Desk.Now+480};
-    timer.Start();
+  static bool Current(IntPtr w,Retry r){
+    Retry active;
+    return pending.TryGetValue(w,out active)&&active==r;
+  }
+  static Retry Queue(IntPtr w,uint tid){
+    Retry r;
+    if(!pending.TryGetValue(w,out r)||r.Thread!=tid||r.Expired(Desk.Now)){
+      pending[w]=r=new Retry(tid,Desk.Now,System.Windows.Forms.Cursor.Position);
+      timer.Start();
+    }
+    return r;
   }
   static Curtain spare;
   static bool fontsReady;
-  internal static int OpenMs(bool first){return first?205:145;}
+  internal static int OpenMs(bool first){return first?150:105;}
   static void Warm(){
     if(owner==IntPtr.Zero||spare!=null)return;
     try{
       spare=new Curtain();
-      Curtain.Warm();
+      if(desktopEnabled&&!externalSkin)Curtain.Warm();
+      Skin.Prime();
       if(fontsReady)return;
       var p=new Plate(new List<Row>{new Row{Y=4,H=24,Name="開く"}},260,56,1);
-      if(Look.Active.Live||Look.Active.Wallpaper)p.Wallpaper(new Box{R=260,B=56});
+      if(desktopEnabled&&!externalSkin&&(Look.Active.Live||Look.Active.Wallpaper))p.Wallpaper(new Box{R=260,B=56});
       p.Root.Measure(new Size(260,56));p.Root.Arrange(new Rect(0,0,260,56));
       new RenderTargetBitmap(260,56,96,96,PixelFormats.Pbgra32).Render(p.Root);
       fontsReady=true;
@@ -75,18 +101,28 @@ namespace LizeDesk {
   }
   internal static bool Showing{get{return live.Count>0;}}
   static MenuGlass(){
-    timer.Interval=TimeSpan.FromMilliseconds(25);
-    timer.Tick+=delegate{try{Update();}catch{Close();}};
+    timer.Interval=TimeSpan.FromMilliseconds(16);
+    timer.Tick+=delegate{try{Update();}catch(Exception e){Desk.Log("Menu timer "+e.GetType().Name);Close();}};
   }
   static bool Desktop(IntPtr h){
     var c=Desk.Class(GetAncestor(h,2));return c=="WorkerW"||c=="Progman";
   }
+  static long retryWatch;
   static bool externalSkin,expandEnabled;
   internal static void Watch(IntPtr shell,bool external=false){
-    if(!Look.Active.Menu||SystemParameters.HighContrast)shell=IntPtr.Zero;
-    bool expand=shell!=IntPtr.Zero&&Look.Active.Expand;
-    if(external&&!expand)shell=IntPtr.Zero;
-    if(owner==shell&&external==externalSkin&&expandEnabled==expand)return;
+    if(SystemParameters.HighContrast)shell=IntPtr.Zero;
+    bool desk=shell!=IntPtr.Zero&&Look.Active.Menu;
+    bool files=shell!=IntPtr.Zero&&Look.Active.FileMenu;
+    bool apps=shell!=IntPtr.Zero&&Look.Active.AppMenu;
+    bool expand=(desk||files)&&Look.Active.Expand;
+    if(!apps&&!files&&(!desk||external&&!expand))shell=IntPtr.Zero;
+    if(owner==shell&&external==externalSkin&&expandEnabled==expand&&desktopEnabled==desk&&filesEnabled==files&&appsEnabled==apps&&
+       (shell==IntPtr.Zero||events!=IntPtr.Zero&&objects!=IntPtr.Zero&&(!files&&!apps||foregroundEvents!=IntPtr.Zero)||Desk.Now<retryWatch)){
+      if((files||apps)&&foregroundEvents==IntPtr.Zero)ObserveFileHost();
+      return;
+    }
+    EndFiles();desktopEnabled=desk;filesEnabled=files;appsEnabled=apps;
+    retryWatch=Desk.Now+3500;
     externalSkin=external;expandEnabled=expand;
     Direct.Stop();
     StopRecovery();
@@ -97,16 +133,18 @@ namespace LizeDesk {
     events=objects=IntPtr.Zero;owner=shell;
     if(shell==IntPtr.Zero){if(spare!=null){spare.Dispose();spare=null;}return;}
     uint pid;GetWindowThreadProcessId(shell,out pid);if(pid==0){owner=IntPtr.Zero;return;}
-    if(expand)Direct.Start(pid);
+    StartFiles(pid);
+    if(expand&&desk)Direct.Start(pid);
     events=SetWinEventHook(6,7,IntPtr.Zero,handler,pid,0,2);
     objects=SetWinEventHook(0x8002,0x8003,IntPtr.Zero,handler,pid,0,2);
-    if(!externalSkin)timer.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(Warm));
+    if(!externalSkin||filesEnabled||appsEnabled)timer.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(Warm));
     Desk.Log("Desktop menu "+(events!=IntPtr.Zero&&objects!=IntPtr.Zero?"ready":"unavailable"));
   }
   internal static void Close(){
     timer.Stop();pending.Clear();
-    foreach(var s in live)s.Dispose();
-    live.Clear();
+    var old=live.ToArray();live.Clear();
+    foreach(var s in old)s.Dispose();
+    Skin.ReleaseSpare();
   }
   static void Drop(int n){
     var s=live[n];live.RemoveAt(n);s.Dispose();
@@ -115,8 +153,8 @@ namespace LizeDesk {
   static void OnEvent(IntPtr hook,uint evt,IntPtr w,int obj,int child,uint tid,uint time){
     try{
       if(w==IntPtr.Zero||owner==IntPtr.Zero||evt>=0x8000&&((obj!=0&&obj!=-4)||child!=0))return;
-      if(expandEnabled)ModernEvent(evt,w,tid,obj);
-      if(externalSkin||evt>=0x8000&&obj!=0)return;
+      if(expandEnabled&&(peerKind==Surface.Folder||hook!=peerEvents&&hook!=peerObjects))ModernEvent(evt,w,tid,obj);
+      if((externalSkin||!desktopEnabled)&&!filesEnabled&&!appsEnabled)return;
       int k=live.FindIndex(s=>s.Hwnd==w);
       // A POPUPEND may accompany a sibling handoff. The still visible
       // parent never belongs to that closing sibling's lifetime.
@@ -124,51 +162,78 @@ namespace LizeDesk {
         if(!IsWindowVisible(w)){pending.Remove(w);if(k>=0)Drop(k);}
         return;
       }
-      // A shell HWND can be reused before its previous HIDE is delivered.
-      // Drop only the old surface. Keep the active parent of a submenu.
-      if(k>=0&&evt==6&&IsWindowVisible(w)&&!live[k].StillOwnsPopup()){
-        Drop(k);k=-1;
+      if(Desk.Class(w)!="#32768")return;
+      // Resolve the actual owning thread, not the WinEvent emitter.
+      uint pid;tid=GetWindowThreadProcessId(w,out pid);
+      if(tid==0||pid==0||(pid!=shellProcess&&pid!=peerProcess))return;
+      if(externalSkin&&pid==shellProcess&&Desktop(Desk.GetForegroundWindow()))return;
+      if(k>=0){
+        // The same HWND can describe the next menu even before SHOW becomes visible.
+        var old=live[k];
+        if(IsWindowVisible(w)&&old.StillOwnsPopup())return;
+        k=live.IndexOf(old);if(k<0)return;
+        Drop(k);
       }
-      if(k>=0||Desk.Class(w)!="#32768"||(GetAsyncKeyState(16)<0&&!Direct.RecentRelease)||!Desktop(Desk.GetForegroundWindow()))return;
-      // Hide the initial paint at the first geometry event. This is still
-      // out-of-process, so Explorer never waits for our render thread.
-      Queue(w,tid);
-      if(IsWindowVisible(w))TryShow(w,tid,true);
-      else timer.Dispatcher.BeginInvoke(DispatcherPriority.Send,new Action(delegate{if(pending.ContainsKey(w))TryShow(w,tid,true);}));
-    }catch{Close();}
+      var request=Queue(w,tid);
+      if(request.Target==null)request.Target=CurrentSite(pid,false);
+      if(IsWindowVisible(w))TryShow(w,request);
+      else timer.Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate{
+        if(Current(w,request))TryShow(w,request);
+      }));
+    }catch(Exception e){Desk.Log("Menu event "+e.GetType().Name);}
   }
-  static void TryShow(IntPtr w,uint tid,bool firstPaint){
-    // Reading a Shell menu can pump the SHOW and POPUPSTART notifications
-    // recursively. They describe one native window, even while it is opening.
+  static void TryShow(IntPtr w,Retry r){
+    if(!Current(w,r)||owner==IntPtr.Zero||building.Contains(w)||live.Exists(s=>s.Hwnd==w))return;
+    // A deliberate Shift+right click is still a native menu. Only wait for
+    // the very short Shift transition associated with a normal shell handoff.
+    uint pid;
+    if(GetWindowThreadProcessId(w,out pid)!=r.Thread||pid==0||(pid!=shellProcess&&pid!=peerProcess)||Desk.Class(w)!="#32768"){
+      pending.Remove(w);return;
+    }
+    if(r.Target==null)r.Target=CurrentSite(pid,false);
+    Site site=r.Target;
+    if(site==null||site.Process!=pid||!site.Active())return;
+    // Shift is Glint's built-in shortcut to open the Windows shell menu.
+    bool shifted=site.Kind!=Surface.Glint&&GetAsyncKeyState(16)<0;
+    if(r.Bypass(Desk.Now,shifted)){pending.Remove(w);return;}
+    if(!r.Due(Desk.Now,IsWindowVisible(w),true,shifted))return;
     if(!building.Add(w))return;
     Skin next=null;Curtain cover=null;
     try{
-      if(owner==IntPtr.Zero||!IsWindowVisible(w)||live.Exists(s=>s.Hwnd==w)||!Desktop(Desk.GetForegroundWindow())||Desk.Class(w)!="#32768"||GetAsyncKeyState(16)<0)return;
-      uint pid,desktopPid;GetWindowThreadProcessId(owner,out desktopPid);
-      if(GetWindowThreadProcessId(w,out pid)!=tid||pid!=desktopPid)return;
-      var info=new Info{cb=Marshal.SizeOf(typeof(Info))};
-      if(GetGUIThreadInfo(tid,ref info)&&info.owner!=IntPtr.Zero&&!Desktop(info.owner)&&Desk.Class(info.owner)!="#32768")return;
+      if(!CheckOwner(site,w,r.Thread,r.Click))return;
       Box b;IntPtr menu;
       if(!GetWindowRect(w,out b))return;
-      var click=System.Windows.Forms.Cursor.Position;
-      if(firstPaint&&b.W>=118&&b.H>=18&&b.W<=1300&&b.H<=5000){
+      if(site.Kind!=Surface.App&&!r.Refresh&&r.Attempts==1&&Desk.Now-r.Since<75&&b.W>=118&&b.H>=18&&b.W<=1300&&b.H<=5000){
         cover=spare??new Curtain();spare=null;
-        if(!cover.Reveal(b)){cover.Dispose();cover=null;}
+        if(!cover.Reveal(b,site.IsDesktop)){cover.Dispose();cover=null;}
       }
-      if(SendMessageTimeoutW(w,0x1e1,IntPtr.Zero,IntPtr.Zero,2,35,out menu)==IntPtr.Zero||menu==IntPtr.Zero)return;
+      if(SendMessageTimeoutW(w,0x1e1,IntPtr.Zero,IntPtr.Zero,2,20,out menu)==IntPtr.Zero||menu==IntPtr.Zero)return;
       var rows=Read(w,menu,b);
       // Owner-drawn or still measuring submenus must never tear down the
       // other surfaces. Keep native content for that submenu alone.
       if(rows==null)return;
-      DeskHover.Clear();
-      next=new Skin(w,menu,b,rows);
-      if(!IsWindowVisible(w)||!Desktop(Desk.GetForegroundWindow()))return;
-      next.Show(cover,click,!Showing);cover=null;
+      // Never obscure a nonstandard third-party command surface, even temporarily.
+      if(site.Kind==Surface.App){
+        for(int i=0;i<rows.Count;i++){
+          if(!StandardRow(menu,(uint)i)){pending.Remove(w);return;}
+        }
+        if(!r.Refresh&&r.Attempts==1&&Desk.Now-r.Since<75&&View.Motion){
+          cover=spare??new Curtain();spare=null;
+          if(!cover.Reveal(b,false)){cover.Dispose();cover=null;}
+        }
+      }
+      if(site.IsDesktop)DeskHover.Clear();
+      next=new Skin(w,menu,b,rows,site);
+      if(!Current(w,r)||!IsWindowVisible(w)||!site.Active())return;
+      next.Show(cover,r.Click,!Showing);cover=null;
+      if(!Current(w,r)||!IsWindowVisible(w)||!site.Active())return;
       pending.Remove(w);
       live.Add(next);next=null;
       if(expandEnabled)CancelExpansion();
       timer.Start();
-      Desk.Log("Desktop menu "+live[live.Count-1].Mode+" "+rows.Count+" rows, surfaces="+live.Count);
+      string msg=site.Kind+" menu "+live[live.Count-1].Mode+" "+rows.Count+" rows, surfaces="+live.Count+
+        " prepared="+(Desk.Now-r.Since)+"ms attempts="+r.Attempts;
+      timer.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{Desk.Log(msg);}));
     }catch(Exception e){Desk.Log("Menu fallback "+e.GetType().Name);}
     finally{
       building.Remove(w);
@@ -177,20 +242,29 @@ namespace LizeDesk {
     }
   }
   static void Update(){
-    if(!Desktop(Desk.GetForegroundWindow())){Close();return;}
+    // Follow only the exact foreground window that owns this menu.
+    // If the shell temporarily lost focus, keep a bounded request for recovery.
+    var foreground=ForegroundRoot();
     for(int i=live.Count-1;i>=0;i--){
+      if(i>=live.Count)continue;
       var s=live[i];
-      try{if(s.Sync())continue;}catch(Exception e){Desk.Log("Menu refresh "+e.GetType().Name);}
+      try{if(foreground==s.Target.Root&&s.Target.Active()&&s.Sync())continue;}catch(Exception e){Desk.Log("Menu refresh "+e.GetType().Name);}
+      if(i>=live.Count||live[i]!=s)continue;
       uint pid;uint tid=GetWindowThreadProcessId(s.Hwnd,out pid);
-      if(tid!=0&&IsWindowVisible(s.Hwnd)&&Desk.Class(s.Hwnd)=="#32768")Queue(s.Hwnd,tid);
+      if(tid!=0&&pid==s.Target.Process&&IsWindowVisible(s.Hwnd)&&Desk.Class(s.Hwnd)=="#32768"){
+        var replacement=Queue(s.Hwnd,tid);replacement.Refresh=true;replacement.Target=s.Target;
+      }
       Drop(i);
     }
     if(pending.Count>0)foreach(var entry in new List<KeyValuePair<IntPtr,Retry>>(pending)){
       var r=entry.Value;
-      if(Desk.Now<r.At)continue;
-      if(Desk.Now>=r.Until||!IsWindowVisible(entry.Key)){pending.Remove(entry.Key);continue;}
-      r.At=Desk.Now+55;
-      TryShow(entry.Key,r.Thread,false);
+      if(!Current(entry.Key,r))continue;
+      if(r.Expired(Desk.Now)){
+        pending.Remove(entry.Key);
+        if(r.Attempts>0&&IsWindowVisible(entry.Key)&&r.Target!=null&&r.Target.Active())Desk.Log("Menu native fallback after "+r.Attempts+" attempts");
+        continue;
+      }
+      if(Desk.Now>=r.At&&foreground!=IntPtr.Zero)TryShow(entry.Key,r);
     }
     if(!Showing&&pending.Count==0)timer.Stop();
   }
@@ -287,18 +361,53 @@ namespace LizeDesk {
     readonly HwndSource src;
     readonly Plate plate;
     long validate;
-    internal Skin(IntPtr w,IntPtr m,Box b,List<Row> items){
-      Hwnd=w;menu=m;box=b;rows=items;
-      int margin=Math.Max(12,Math.Min(32,items.Find(a=>!a.Line).H/2+2));
-      outer=new Box{L=b.L-margin,T=b.T-margin,R=b.R+margin,B=b.B+margin};
+    // Cache one invisible, click-through surface on the UI thread. No menu
+    // contents, selection, shell handles or commands are carried to the next use.
+    static HwndSource standby;
+    static string standbyDisplay;
+    static string Display(Box b){
+      return System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(b.L+b.W/2,b.T+b.H/2)).DeviceName;
+    }
+    static HwndSource CreateSource(Box outer){
       var p=new HwndSourceParameters("LIZE Desktop menu style"){
         Width=outer.W,Height=outer.H,PositionX=outer.L,PositionY=outer.T,WindowStyle=unchecked((int)0x80000000),
         ExtendedWindowStyle=0x08000000|0x80|0x20,UsesPerPixelOpacity=true
       };
-      src=new HwndSource(p);
+      var s=new HwndSource(p);
       try{
-        src.CompositionTarget.BackgroundColor=Colors.Transparent;
-        src.AddHook(Filter);
+        s.CompositionTarget.BackgroundColor=Colors.Transparent;
+        s.AddHook(Filter);return s;
+      }catch{s.Dispose();throw;}
+    }
+    internal static void Prime(){
+      if(standby!=null||Showing)return;
+      var at=System.Windows.Forms.Cursor.Position;
+      var b=new Box{L=at.X,T=at.Y,R=at.X+2,B=at.Y+2};
+      standbyDisplay=Display(b);
+      standby=CreateSource(b);
+    }
+    internal static void ReleaseSpare(){
+      var s=standby;standby=null;standbyDisplay=null;
+      if(s!=null&&!s.IsDisposed)s.Dispose();
+    }
+    static HwndSource Acquire(Box b){
+      var s=standby;string monitor=standbyDisplay;
+      standby=null;standbyDisplay=null;
+      if(s!=null&&!s.IsDisposed){
+        if(monitor==Display(b)&&SetWindowPos(s.Handle,IntPtr.Zero,b.L,b.T,b.W,b.H,0x10|0x4|0x200))return s;
+        s.Dispose();
+      }
+      return CreateSource(b);
+    }
+    internal readonly Site Target;
+    internal Skin(IntPtr w,IntPtr m,Box b,List<Row> items,Site target){
+      Target=target;
+      Hwnd=w;menu=m;box=b;rows=items;
+      var item=items.Find(a=>!a.Line);
+      int margin=Math.Max(12,Math.Min(32,(item==null?22:item.H)/2+2));
+      outer=new Box{L=b.L-margin,T=b.T-margin,R=b.R+margin,B=b.B+margin};
+      src=Acquire(outer);
+      try{
         double f=src.CompositionTarget.TransformFromDevice.M11;
         plate=new Plate(rows,outer.W*f,outer.H*f,f,margin*f);
         src.RootVisual=plate.Root;
@@ -312,7 +421,7 @@ namespace LizeDesk {
     internal bool StillOwnsPopup(){
       IntPtr current;
       Box area;
-      if(!GetWindowRect(Hwnd,out area)||!SameBounds(area,box))return false;
+      if(!GetWindowRect(Hwnd,out area)||area.L!=box.L||area.T!=box.T||area.R!=box.R||area.B!=box.B)return false;
       if(SendMessageTimeoutW(Hwnd,0x1e1,IntPtr.Zero,IntPtr.Zero,2,12,out current)==IntPtr.Zero)return true;
       return current==menu;
     }
@@ -322,10 +431,10 @@ namespace LizeDesk {
       // Sync still checks visibility, geometry, item count and selection.
       validate=Desk.Now+40;
       if(!Sync())throw new InvalidOperationException();
-      if((Look.Active.Live||Look.Active.Wallpaper)&&plate.Wallpaper(outer))Mode="wallpaper";
+      if(Target.IsDesktop&&(Look.Active.Live||Look.Active.Wallpaper)&&plate.Wallpaper(outer))Mode="wallpaper";
       bool animate=mask!=null&&View.Motion;
       if(animate){
-        var at=Origin(point,box,first);
+        var at=Origin(point,box,first&&Target.IsDesktop);
         double f=src.CompositionTarget.TransformFromDevice.M11;
         plate.Open((at.X-outer.L)*f,(at.Y-outer.T)*f,first);
       }
@@ -336,7 +445,7 @@ namespace LizeDesk {
     void Finish(){
       release=0;
       if(mask!=null){mask.Dispose();mask=null;}
-      if(!Look.Active.Live||!DimPopup())return;
+      if(Target.Kind==Surface.App||!Look.Active.Live||!DimPopup())return;
       try{
         glass=new CardGlass();
         glass.PlaceBehind(src.Handle,outer.L,outer.T,outer.W,outer.H,(float)(25*src.CompositionTarget.TransformToDevice.M11));
@@ -346,7 +455,8 @@ namespace LizeDesk {
         Desk.Log("Menu blur "+e.GetType().Name);RestorePopup();
         if(glass!=null){glass.Dispose();glass=null;}
       }
-      Desk.Log("Desktop menu surface "+Mode);
+      string detail=Target.Kind+" menu surface "+Mode;
+      timer.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{Desk.Log(detail);}));
     }
     internal bool Sync(){
       Box b;
@@ -355,18 +465,20 @@ namespace LizeDesk {
       // Keep native labels and hit targets paired even for dynamic extensions.
       if(Desk.Now>=validate){
         validate=Desk.Now+145;
+        if(!StillOwnsPopup())return false;
         if(changed&&!Dimmed()){
           // Explorer can reset popup opacity during submenu activation.
           // Preserve the styled parent at the same position.
-          plate.Wallpaper(outer);RestorePopup();
+          plate.Solid();
+          Mode=Target.IsDesktop&&plate.Wallpaper(outer)?"wallpaper":"solid";
+          RestorePopup();
           if(glass!=null){glass.Dispose();glass=null;}
-          Mode="wallpaper";
         }
         var check=Read(Hwnd,menu,box);
         if(check==null||check.Count!=rows.Count)return false;
         for(int i=0;i<rows.Count;i++){
           var a=rows[i];var z=check[i];
-          if(a.Name!=z.Name||a.H!=z.H||a.Y!=z.Y||a.Off!=z.Off||a.Checked!=z.Checked||a.Sub!=z.Sub)return false;
+          if(a.Name!=z.Name||a.Bold!=z.Bold||a.Line!=z.Line||a.H!=z.H||a.Y!=z.Y||a.Off!=z.Off||a.Checked!=z.Checked||a.Sub!=z.Sub)return false;
         }
       }
       int selected=-1;
@@ -378,15 +490,29 @@ namespace LizeDesk {
       plate.Select(selected,true);
       return true;
     }
+    bool disposed;
     public void Dispose(){
+      if(disposed)return;
+      disposed=true;
       if(mask!=null){mask.Dispose();mask=null;}
       RestorePopup();
       if(glass!=null){glass.Dispose();glass=null;}
-      if(!src.IsDisposed){ShowWindow(src.Handle,0);src.Dispose();}
+      if(src.IsDisposed)return;
+      ShowWindow(src.Handle,0);
+      if(standby==null&&owner!=IntPtr.Zero&&!timer.Dispatcher.HasShutdownStarted){
+        try{
+          src.RootVisual=null;
+          standbyDisplay=Display(outer);
+          standby=src;return;
+        }catch{}
+      }
+      src.Dispose();
     }
   }
   sealed class Plate {
     readonly Border backing;
+    readonly Brush solid;
+    internal void Solid(){backing.Child=null;backing.Background=solid;}
     static BitmapImage wallpaper;
     static string wallpaperFile;
     static DateTime wallpaperStamp;
@@ -396,19 +522,20 @@ namespace LizeDesk {
     // under the exact monitor rectangle. Never sample an app or copy the screen.
     internal bool Wallpaper(Box box){
       try{
-        if(wallpaper==null||Desk.Now>=wallpaperCheck){
-        wallpaperCheck=Desk.Now+4000;
-        string path=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop","WallPaper",null) as string;
-        if(!File.Exists(path)){wallpaper=null;return false;}
-        var stamp=File.GetLastWriteTimeUtc(path);
-        if(wallpaper==null||path!=wallpaperFile||stamp!=wallpaperStamp){
-          using(var stream=File.OpenRead(path)){
-            var img=new BitmapImage();img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;img.DecodePixelWidth=340;
-            img.StreamSource=stream;img.EndInit();img.Freeze();
-            wallpaper=img;wallpaperFile=path;wallpaperStamp=stamp;
+        if(Desk.Now>=wallpaperCheck){
+          wallpaperCheck=Desk.Now+4000;
+          string path=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop","WallPaper",null) as string;
+          if(!File.Exists(path)){wallpaper=null;return false;}
+          var stamp=File.GetLastWriteTimeUtc(path);
+          if(wallpaper==null||path!=wallpaperFile||stamp!=wallpaperStamp){
+            using(var stream=File.OpenRead(path)){
+              var img=new BitmapImage();img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;img.DecodePixelWidth=340;
+              img.StreamSource=stream;img.EndInit();img.Freeze();
+              wallpaper=img;wallpaperFile=path;wallpaperStamp=stamp;
+            }
           }
         }
-        }
+        if(wallpaper==null)return false;
         var bounds=System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(box.L+box.W/2,box.T+box.H/2)).Bounds;
         double k=Math.Max(bounds.Width/(double)wallpaper.PixelWidth,bounds.Height/(double)wallpaper.PixelHeight);
         double x=(box.L-bounds.Left+(k*wallpaper.PixelWidth-bounds.Width)*.5)/k;
@@ -435,12 +562,12 @@ namespace LizeDesk {
       zoom.CenterX=Math.Max(0,Math.Min(Root.Width,x));
       zoom.CenterY=Math.Max(0,Math.Min(Root.Height,y));
       double duration=OpenMs(first);
-      var a=new System.Windows.Media.Animation.DoubleAnimation(first?.33:.7,1,
+      var a=new System.Windows.Media.Animation.DoubleAnimation(first?.45:.78,1,
           TimeSpan.FromMilliseconds(duration/Look.Active.Speed)){
-            EasingFunction=new Response(first?37:47,Look.Active.Calm?1:.82,duration)};
+            EasingFunction=new Response(first?46:62,Look.Active.Calm?1:.82,duration)};
       zoom.BeginAnimation(ScaleTransform.ScaleXProperty,a);
       zoom.BeginAnimation(ScaleTransform.ScaleYProperty,a);
-      Root.BeginAnimation(UIElement.OpacityProperty,View.Anim(.28,1,first?68:50));
+      Root.BeginAnimation(UIElement.OpacityProperty,View.Anim(.43,1,first?55:40));
     }
     internal Plate(List<Row> items,double width,double height,double f,double margin=10){
       rows=items;scale=f;inset=margin;
@@ -449,6 +576,7 @@ namespace LizeDesk {
       var bg=dark?View.Shade("#292731","#19191E",77):View.Shade("#FAF9FF","#E9EAF1",67);
       Root=new Grid{Width=width,Height=height,IsHitTestVisible=false,UseLayoutRounding=true};
       Root.RenderTransform=zoom;
+      solid=bg;
       backing=new Border{CornerRadius=new CornerRadius(25),Background=bg};
       Root.Children.Add(backing);
       Root.Children.Add(new Border{Background=style.Frost(true),CornerRadius=new CornerRadius(25),BorderThickness=new Thickness(1),BorderBrush=style.Rim});
@@ -511,16 +639,16 @@ namespace LizeDesk {
       if(selected==i)return;
       bool move=selected!=-1;int old=selected;selected=i;
       bool motion=animate&&View.Motion;
-      if(old>=0&&lifts[old]!=null){if(motion)lifts[old].To(0,32,.88,195);else lifts[old].Reset(0);}
+      if(old>=0&&lifts[old]!=null){if(motion)lifts[old].To(0,42,.88,145);else lifts[old].Reset(0);}
       if(i<0){glow.Opacity=0;return;}
-      if(lifts[i]!=null){if(motion)lifts[i].To(1,30,.74,215);else lifts[i].Reset(1);}
+      if(lifts[i]!=null){if(motion)lifts[i].To(1,39,.78,160);else lifts[i].Reset(1);}
       var item=rows[i];double y=item.Y*scale+inset;
       glow.Height=item.H*scale;
       double from=Canvas.GetTop(glow);
       glow.BeginAnimation(Canvas.TopProperty,null);
       Canvas.SetTop(glow,y);
       if(move&&motion&&Math.Abs(y-from)<item.H*scale*2.6)
-        glow.BeginAnimation(Canvas.TopProperty,View.Anim(from,y,75));
+        glow.BeginAnimation(Canvas.TopProperty,View.Anim(from,y,55));
       glow.Opacity=1;
     }
   }

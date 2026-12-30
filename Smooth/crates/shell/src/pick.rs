@@ -13,8 +13,20 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Blocks, so call it on its own thread.
-pub fn file() -> Option<String> {
-    choose(false)
+fn ask(kind: &GUID, name: &str, pattern: PCWSTR, suggest: PCWSTR) -> Option<String> {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileDialog = CoCreateInstance(kind, None, CLSCTX_ALL).ok()?;
+        let name = HSTRING::from(name);
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: pattern }]).ok()?;
+        if !suggest.is_null() {
+            d.SetFileName(suggest).ok()?;
+            d.SetDefaultExtension(w!("toml")).ok()?;
+        }
+        d.Show(None).ok()?;
+        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
+    }
 }
 pub fn run_file() -> Option<String> {
     choose(true)
@@ -34,6 +46,17 @@ fn choose(run: bool) -> Option<String> {
         d.Show(None).ok()?;
         d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
     }
+}
+pub fn picture() -> Option<String> {
+    ask(&FileOpenDialog, tr("Picture"), w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp"), PCWSTR::null())
+}
+pub fn program() -> Option<String> {
+    ask(&FileOpenDialog, tr("Programs"), w!("*.exe"), PCWSTR::null())
+}
+/// A file with settings, to write into or to read from.
+pub fn settings(save: bool) -> Option<String> {
+    let (kind, suggest) = if save { (&FileSaveDialog, w!("Smooth.toml")) } else { (&FileOpenDialog, PCWSTR::null()) };
+    ask(kind, tr("Settings"), w!("*.toml"), suggest)
 }
 
 /// Where the pointer is while a colour is being picked: x above, y below.

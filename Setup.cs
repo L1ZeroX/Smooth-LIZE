@@ -18,9 +18,9 @@ using System.Windows.Media.Imaging;
 using Dialog=System.Windows.Forms.FolderBrowserDialog;
 [assembly:AssemblyTitle("Smooth LIZE セットアップ")]
 [assembly:AssemblyProduct("Smooth LIZE")]
-[assembly:AssemblyDescription("Smooth LIZE 0.6.9 非公式カスタム版の日本語セットアップ")]
-[assembly:AssemblyVersion("0.6.9.0")]
-[assembly:AssemblyFileVersion("0.6.9.0")]
+[assembly:AssemblyDescription("Smooth LIZE 0.7.2 非公式カスタム版の日本語セットアップ")]
+[assembly:AssemblyVersion("0.7.2.0")]
+[assembly:AssemblyFileVersion("0.7.2.0")]
 
 class Setup {
     const string M="msi.dll";
@@ -30,10 +30,10 @@ class Setup {
     [DllImport(M)] static extern int MsiSetInternalUI(int level,IntPtr wnd);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int id,ref int value,int size);
 #if QA
-    const string Product="{97DA6817-A731-4028-9B80-E7A48E0FA1E6}", App="Smooth LIZE QA 08";
+    const string Product="{42D804E3-8A17-4CC4-9C51-F01FF655DB42}", App="Smooth LIZE QA 08";
     const string Upgrade="{BA1A6205-6456-4A77-A9F2-5924554344D2}", Component="{B06926CE-405C-447F-A701-B6B5EABB3CA7}";
 #else
-    const string Product="{74410931-BECF-493F-B2EE-9EDFB49A7762}", App="Smooth LIZE";
+    const string Product="{6F01C4EA-7988-4C19-886F-BCD9B09DC0BC}", App="Smooth LIZE";
     const string Upgrade="{0AA4B2DE-7C97-43AB-AA6A-FCF3D35428B1}", Component="{C9B57780-44BC-4A9B-A06B-59230D7873A2}";
 #endif
     static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -143,7 +143,7 @@ class Setup {
             E<TextBlock>("Links").Text="スタートメニュー"+(desk.IsChecked==true?"   ＋   デスクトップ":"");
             E<TextBlock>("Keep").Text=File.Exists(cfg)
               ?"Smooth の現在の設定を引き継ぎます。起動中の別の Smooth は終了してからご利用ください。"
-              :"日本語の2列スタートで開きます。Smooth フォルダーは初期設定でオフです。";
+              :"日本語の2列スタートで開きます。デスクトップのフォルダーは通常どおり開きます。";
         }
         if(p==3 && Running()) {
             trial.IsEnabled=normal.IsEnabled=false;later.IsChecked=true;
@@ -201,7 +201,7 @@ class Setup {
                 } catch(InvalidOperationException) {}
             }
             var v=FileVersionInfo.GetVersionInfo(binary);
-            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,6,9))
+            if(new Version(v.FileMajorPart,v.FileMinorPart,v.FileBuildPart)>new Version(0,7,2))
                 throw new Exception("既に新しいバージョンが入っています。");
         }
         string dir=Path.Combine(Path.GetTempPath(),"SmoothLIZE-"+Guid.NewGuid().ToString("N"));
@@ -396,8 +396,8 @@ class Setup {
             folder.Text=previous;folder.IsReadOnly=true;E<Button>("Browse").IsEnabled=false;
             desk.IsChecked=File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),App+".lnk"));
             E<TextBlock>("ChooseTitle").Text="Smooth LIZE 0.5.0 を更新";
-            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.6.9 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
-            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.6.9 に更新します。";
+            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.7.2 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
+            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.7.2 に更新します。";
             E<TextBlock>("DoneTitle").Text="更新完了";
         }
         trial=E<RadioButton>("Try");normal=E<RadioButton>("Run");later=E<RadioButton>("Later");
@@ -419,7 +419,7 @@ class Setup {
         for(int i=0;i<4;i++){
             ShowPage(i,false);
             if(i==3){trial.IsEnabled=normal.IsEnabled=true;normal.IsChecked=true;E<TextBlock>("After").Text="お試しを終えたら Smooth を一度終了して、スタートメニューから通常起動できます。";}
-            if(i==2)E<TextBlock>("Keep").Text="日本語の2列スタートで開きます。Smooth フォルダーは初期設定でオフです。";
+            if(i==2)E<TextBlock>("Keep").Text="日本語の2列スタートで開きます。デスクトップのフォルダーは通常どおり開きます。";
             root.Measure(new Size(784,485));root.Arrange(new Rect(0,0,784,485));root.UpdateLayout();
             var bitmap=new RenderTargetBitmap(784,485,96,96,PixelFormats.Pbgra32);bitmap.Render(root);
             var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));

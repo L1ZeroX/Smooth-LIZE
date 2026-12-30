@@ -1,10 +1,10 @@
-# Smooth LIZE 0.6.9
+# Smooth LIZE 0.7.2
 
-This independent Windows build is based on Smooth v0.6.0 at
-https://github.com/fursonek/smooth/tree/f8599a83c7216d11eca02cb884f4af203839281f.
+This independent Windows build is based on Smooth v0.7.1 at
+https://github.com/fursonek/smooth/tree/0b93af734ee2cc3ff02f89d10e24eb874bd22107.
 The upstream documentation under Smooth describes the original release.
 
-The 2026-12-29 customization includes the two-column launcher, Run dialog with user-scoped DPAPI history,
+The 2026-12-30 customization includes the two-column launcher, Run dialog with user-scoped DPAPI history,
 AI shortcuts, rise and hover motion, guarded taskbar reveal, overflow drag
 and drop, optional Glint integration, menu companion and Japanese setup.
 The community installer ships paired builds. Updates use this fork’s signed GitHub releases.
@@ -22,7 +22,7 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.6.9-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.7.2-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
@@ -69,9 +69,8 @@ The bar reads the foreground thread's language ID while visible and does not rec
 
 ## Optional integrations
 
-Menu/Build.ps1 -TestFolders builds a test-only desktop under dist and checks
-the opt-in, 5 × 3 panel, legacy profile, custom folder and restoration paths.
-The helper skips desktop monitoring and icon generation while the feature is off.
+The desktop companion no longer creates folder icons or intercepts folder opens.
+App grouping in the dock is tested in smooth-core and smooth-shell.
 Use Wizard-QA.exe qa-defaults in a fresh test folder to validate the embedded
 settings without installing the package. This command writes qa-profile/config.toml.
 

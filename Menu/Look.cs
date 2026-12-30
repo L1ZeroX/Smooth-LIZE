@@ -60,14 +60,14 @@ namespace LizeDesk {
    }
  }
  sealed class Look {
-  static readonly string path=Path.Combine(Tiles.Home,"config.toml");
-  static readonly string cache=Path.Combine(Tiles.Home,"smooth-menu.ini");
+  static readonly string path=Path.Combine(ShellArt.Home,"config.toml");
+  static readonly string cache=Path.Combine(ShellArt.Home,"smooth-menu.ini");
   static DateTime changed;
   public static Look Active=new Look();
-  static readonly string[] keys={"desk_tiles","desk_motion","desk_lift","desk_popup","desk_sweep","desk_size","desk_menu","desk_expand"};
-  public bool Menu=true,Expand=true;
-  public bool Lift=false,Folders=false,Fan=true;
-  public bool Night=true,Live=true,Wallpaper,Motion=true,TilesOn=false,Popup=false,Sweep=true,Calm=true;
+  static readonly string[] keys={"desk_motion","desk_lift","desk_sweep","desk_menu","desk_expand","file_menu","app_menu"};
+  public bool Menu=true,Expand=true,FileMenu=true,AppMenu=false;
+  public bool Lift=false;
+  public bool Night=true,Live=true,Wallpaper,Motion=true,Sweep=true,Calm=true;
   public string WallFile="";
   static int systemStamp;
   public double Tint=.44,Speed=1,Size=1;
@@ -98,15 +98,11 @@ namespace LizeDesk {
       next.Night=get("theme")=="dark"||(get("theme")!="light"&&sys==0);
       next.Calm=get("style")!="springy";
       next.Speed=get("speed")=="relaxed"?.72:get("speed")=="snappy"?1.4:1;
-      next.Size=get("desk_size")=="small"?.80:get("desk_size")=="large"?1.15:1;
-      // Only an explicit opt-in in the current TOML can activate folder integration.
-      next.Folders=get("desk_folders")=="true";
-      next.Fan=get("desk_fan")!="false";
-      next.TilesOn=next.Folders&&get("desk_tiles")!="false";
-      next.Lift=next.Folders&&get("desk_lift")!="false";
+      next.FileMenu=get("file_menu")!="false";
+      next.AppMenu=get("app_menu")=="true";
       next.Menu=get("desk_menu")!="false";
       next.Expand=get("desk_expand")!="false";
-      next.Motion=get("desk_motion")!="false";next.Popup=next.Folders&&get("desk_popup")!="false";next.Sweep=get("desk_sweep")!="false";
+      next.Motion=get("desk_motion")!="false";next.Lift=get("desk_lift")=="true";next.Sweep=get("desk_sweep")!="false";
       double tint;
       if(Double.TryParse(get("tint"),NumberStyles.Float,CultureInfo.InvariantCulture,out tint)&&!double.IsNaN(tint))next.Tint=Math.Min(.95,Math.Max(.3,tint));
       next.Live=get("glass")=="live"&&allow==1;
@@ -117,8 +113,8 @@ namespace LizeDesk {
       else if(accent=="windows")next.Accent=new SolidColorBrush(SystemParameters.WindowGlassColor);
       if(!next.Night)next.Accent=next.LightAccent();
       changed=stamp;systemStamp=sig;Active=next;
-      string settings=String.Join("\r\n",keys.Select(k=>k+"="+(get(k)==""?(k=="desk_size"?"normal":"true"):get(k))));
-      if(!File.Exists(cache)||File.ReadAllText(cache)!=settings){Directory.CreateDirectory(Tiles.Home);File.WriteAllText(cache,settings);}
+      string settings=String.Join("\r\n",keys.Select(k=>k+"="+(get(k)==""?(k=="desk_lift"||k=="app_menu"?"false":"true"):get(k))));
+      if(!File.Exists(cache)||File.ReadAllText(cache)!=settings){Directory.CreateDirectory(ShellArt.Home);File.WriteAllText(cache,settings);}
       return true;
     }catch(Exception e){Desk.Log("Settings "+e.GetType().Name);return false;}
   }

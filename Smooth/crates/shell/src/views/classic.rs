@@ -39,7 +39,7 @@ mod tests {
         let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "ja", accent: None });
         st.cfg.search.classic_start = true;
         st.apps = (0..16).map(|n| smooth_platform::apps::App { id: format!("app{n}"), name: format!("Program {n}"), ..Default::default() }).collect();
-        st.cfg.bar.start_pins = Some(st.apps.iter().take(8).map(|a| a.id.clone()).collect());
+        st.cfg.bar.start_pins = Some(smooth_core::start::StartPins::from_bar(&st.apps.iter().take(8).map(|a| a.id.clone()).collect::<Vec<_>>()));
         st
     }
     #[test]
@@ -128,11 +128,11 @@ mod tests {
     fn classic_changes_only_the_list_and_keeps_the_search_location() {
         let mut st = fixture();
         let ctx = Ctx { monitor: 0, apps: 12, w: 1920., h: 1080. };
-        let key = crate::views::key(&st, &What::Start);
+        let key = crate::views::key(&st, &What::Start,ctx.monitor);
         let before = size(ctx);
         for next in [StartList::Programs, StartList::Recent] {
             st.start_list = next;
-            assert_eq!(crate::views::change(&key, &crate::views::key(&st, &What::Start)), crate::views::Change::Content);
+            assert_eq!(crate::views::change(&key, &crate::views::key(&st, &What::Start,ctx.monitor)), crate::views::Change::Content);
             assert_eq!(size(ctx), before);
         }
         st.start_list = StartList::Programs;
@@ -140,7 +140,7 @@ mod tests {
         st.start_list = StartList::Recent;
         assert_eq!(count(&st), 0.);
         st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("test"));
-        assert_eq!(crate::views::change(&key, &crate::views::key(&st, &What::Start)), crate::views::Change::Page);
+        assert_eq!(crate::views::change(&key, &crate::views::key(&st, &What::Start,ctx.monitor)), crate::views::Change::Page);
         assert_eq!(super::super::start::size(&st, ctx), before);
     }
 }
@@ -171,7 +171,7 @@ fn account(ui: &mut Ui, mut a: Rect) {
         let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
         ui.center(&initial, frame, sz * 0.43, 600, c.on_accent);
     }
-    ui.p.stroke(frame.inset(-1., -1.), radius + 1., 1., c.rim);
+    ui.p.stroke(frame.inset(-1., -1.), radius + 1., 1., c.rim.0);
     ui.spot(frame, tr("Account settings"), radius, Act::Url("ms-settings:yourinfo".into())).tip = Some(tr("Account settings").into());
     ui.center(name, a.inset(6., 0.), 14., 600, c.text);
     let link = ui.spot(a, name, 12., Act::Url("shell:Profile".into()));
@@ -287,7 +287,7 @@ pub fn frequent(st: &State) -> Vec<String> {
     if !st.cfg.search.classic_start || !st.cfg.search.recent || !st.cfg.search.all_apps {
         return vec![];
     }
-    let pins = super::start::pinned(st);
+    let pins = pinned(st);
     let mut rest = Vec::new();
     {
         let mut totals = std::collections::BTreeMap::<&str, i64>::new();
@@ -312,8 +312,17 @@ pub fn frequent(st: &State) -> Vec<String> {
     rest
 }
 
+fn pinned(st: &State) -> Vec<String> {
+    use smooth_core::start::Pin;
+    if !st.cfg.search.pinned { return Vec::new(); }
+    st.start_pins().0.into_iter().flat_map(|p| match p {
+        Pin::App(id) => vec![id],
+        Pin::Folder(folder) => folder.apps,
+    }).filter(|id| !st.cfg.bar.hidden_apps.contains(id)).collect()
+}
+
 fn groups(st: &State) -> (Vec<String>, Vec<String>) {
-    let mut pins = super::start::pinned(st);
+    let mut pins = pinned(st);
     let mut rest: Vec<String> = st.start_frequent.iter().filter(|id| !pins.contains(id) && st.app(id).is_some()).cloned().collect();
     rest.extend(pins.split_off(pins.len().min(6)));
     (pins, rest)
