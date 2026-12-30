@@ -1,4 +1,4 @@
-# Smooth LIZE 0.7.3
+# Smooth LIZE 0.7.4
 
 This independent Windows build is based on Smooth v0.7.1 at
 https://github.com/fursonek/smooth/tree/0b93af734ee2cc3ff02f89d10e24eb874bd22107.
@@ -22,7 +22,7 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.7.3-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.7.4-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
@@ -86,7 +86,7 @@ standard Windows 11 installation as well as a legacy menu installation.
 
 The optional Glint LIZE setup is built from Glint v1.1.0 plus Glint/lize.patch.
 It is licensed separately under Glint/LICENSE. See Glint/BUILD.md.
-Prepare dist/Glint-LIZE-Setup-1.1.0-x64.exe before running build.ps1.
+Prepare dist/Glint-LIZE-Setup-1.1.0-r2-x64.exe before running build.ps1.
 The MSI places that file in INSTALLFOLDER only when GLINTKIT=1. The wizard
 opens the folder on request. The user starts Glint setup separately.
 In-app updates leave the Glint application alone. Keep the Japanese catalog

@@ -1,25 +1,91 @@
 diff --git a/crates/glint-explorer/src/persistence.rs b/crates/glint-explorer/src/persistence.rs
-index 6137f1d..6e50454 100644
+index 6137f1d..c43a343 100644
 --- a/crates/glint-explorer/src/persistence.rs
 +++ b/crates/glint-explorer/src/persistence.rs
-@@ -90,6 +90,17 @@ pub fn first_settings() -> Settings {
+@@ -90,9 +90,68 @@ pub fn first_settings() -> Settings {
      if glint_core::portable::is_portable() {
          settings.quick_shortcut = None;
      }
-+    if crate::theme::lize::enabled() {
++    if !cfg!(any(test, feature = "test-support")) {
 +        settings.app.auto_update = false;
-+        settings.sidebar.sidebar_tiles = false;
-+        settings.sidebar.folder_tree = true;
-+        settings.sidebar_width = Some(216.);
-+        settings.preview.show_preview_pane = false;
-+        settings.list.double_click_up = true;
-+        settings.windows_icons.on = true;
-+        settings.windows_icons.types = vec![String::from("zip")];
-+        settings.style.density = glint_model::style::Density::Compact;
++        set_lize_layout(&mut settings, true);
 +    }
      settings
  }
  
++/// Layout is independent of Smooth colors and can also be selected on a saved profile.
++pub fn is_lize_layout(s: &Settings) -> bool {
++    !s.sidebar.sidebar_tiles && s.sidebar.folder_tree && !s.preview.show_preview_pane
++        && s.style.density == glint_model::style::Density::Compact
++        && s.list.double_click_up && s.windows_icons.has("zip")
++}
++
++/// Only touch the layout controls. Preserve custom file types, history, and user preferences.
++pub fn set_lize_layout(s: &mut Settings, compact: bool) {
++    if compact {
++        s.sidebar.sidebar_tiles = false;
++        s.sidebar.folder_tree = true;
++        s.sidebar_width = Some(216.);
++        s.preview.show_preview_pane = false;
++        s.list.double_click_up = true;
++        if !s.windows_icons.has("zip") {
++            s.windows_icons.on = true;
++            if !s.windows_icons.types.iter().any(|ty| ty == "zip") {
++                s.windows_icons.types.push("zip".into());
++            }
++        }
++        s.style.density = glint_model::style::Density::Compact;
++    } else {
++        let standard = Settings::default();
++        s.sidebar.sidebar_tiles = standard.sidebar.sidebar_tiles;
++        s.sidebar.folder_tree = standard.sidebar.folder_tree;
++        s.sidebar_width = standard.sidebar_width;
++        s.preview.show_preview_pane = standard.preview.show_preview_pane;
++        s.list.double_click_up = standard.list.double_click_up;
++        s.style.density = standard.style.density;
++    }
++}
++
++/// Migrate only untouched layout controls. Remember a choice of the original layout on future starts.
++fn should_start_compact(s: &Settings) -> bool {
++    let defaults = Settings::default();
++    s.sidebar.sidebar_tiles == defaults.sidebar.sidebar_tiles
++        && s.sidebar.folder_tree == defaults.sidebar.folder_tree
++        && s.sidebar_width == defaults.sidebar_width
++        && s.list.double_click_up == defaults.list.double_click_up
++        && s.preview.show_preview_pane == defaults.preview.show_preview_pane
++        && s.style.density == defaults.style.density
++}
++
++fn first_layout_visit(path: &std::path::Path) -> bool {
++    let marker = path.with_file_name("glint-lize-layout-v1");
++    if marker.exists() {
++        return false;
++    }
++    if let Some(parent) = marker.parent() {
++        let _ = std::fs::create_dir_all(parent);
++    }
++    std::fs::File::create_new(marker).is_ok()
++}
++
+ /// Start-up step after `state::init`: loads `state.json`, puts its settings in `state`, starts watching the settings
+ /// for changes and saves on quit. Without an app data folder nothing is loaded or saved.
+ pub fn init(cx: &mut App) {
+@@ -109,6 +168,14 @@ pub fn init(cx: &mut App) {
+         return;
+     };
+     load(cx, &path, folder_held());
++    if !cfg!(any(test, feature = "test-support"))
++        && cx.global::<Persistence>().saver.is_some()
++        && first_layout_visit(&path)
++        && crate::theme::lize::enabled()
++        && should_start_compact(crate::state::settings(cx))
++    {
++        crate::state::update(cx, |s| set_lize_layout(s, true));
++    }
+ }
+ 
+ /// Takes the data folder for this run. None when it may be written, and in a secondary window, whose main window has
 diff --git a/crates/glint-kit/src/theme.rs b/crates/glint-kit/src/theme.rs
 index e1b498f..148ee5e 100644
 --- a/crates/glint-kit/src/theme.rs
@@ -63,7 +129,7 @@ index 338ee95..0310500 100644
          darkness,
 diff --git a/crates/glint-kit/src/theme/lize.rs b/crates/glint-kit/src/theme/lize.rs
 new file mode 100644
-index 0000000..51fab7e
+index 0000000..3abef34
 --- /dev/null
 +++ b/crates/glint-kit/src/theme/lize.rs
 @@ -0,0 +1,215 @@
@@ -204,7 +270,7 @@ index 0000000..51fab7e
 +
 +/// Both menu levels follow the Smooth context-menu switch, independently of hover.
 +pub fn menu_motion() -> bool {
-+    CURRENT.get().is_none_or(|look| look.menu_motion)
++    CURRENT.get().is_some_and(|look| look.menu_motion)
 +}
 +
 +pub(super) fn style(looks: &mut Looks) {
@@ -369,10 +435,10 @@ index 35337aa..08a278c 100644
          // The saved state, its settings first: the theme reads them.
          persistence::init(cx);
 diff --git a/crates/glint-ui/src/workspace/chrome.rs b/crates/glint-ui/src/workspace/chrome.rs
-index fbc1986..dc1e3cf 100644
+index fbc1986..3df5f76 100644
 --- a/crates/glint-ui/src/workspace/chrome.rs
 +++ b/crates/glint-ui/src/workspace/chrome.rs
-@@ -208,6 +208,27 @@ fn bar_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
+@@ -208,6 +208,46 @@ fn bar_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
              .px(space(1.))
              // 'Update' while a newer Glint is ready (a spinner while it downloads).
              .children(crate::updater::update_button(cx))
@@ -383,7 +449,26 @@ index fbc1986..dc1e3cf 100644
 +                } else {
 +                    "Smooth と同期して、Windows の右クリックを優先"
 +                };
++                let compact = crate::persistence::is_lize_layout(state::settings(cx));
++                let layout = if compact {
++                    "Glint 標準の配置に戻す（タイルとプレビューを表示）"
++                } else {
++                    "コンパクト配置にする（フォルダーツリー、余白のダブルクリックで上へ、Windows の ZIP アイコン）"
++                };
 +                bar.child(
++                    Button::new("lize-layout")
++                        .ghost()
++                        .small()
++                        .selected(compact)
++                        .accessibility_label(layout)
++                        .tooltip(layout)
++                        .child(if compact { "コンパクト" } else { "標準配置" })
++                        .on_click(cx.listener(move |this, _, _, cx| {
++                            state::update(cx, |s| crate::persistence::set_lize_layout(s, !compact));
++                            this.sidebar_width = if compact { super::SIDEBAR_START } else { px(216.) };
++                            cx.notify();
++                        })),
++                ).child(
 +                    Button::new("lize-mode")
 +                        .ghost()
 +                        .small()
@@ -400,7 +485,7 @@ index fbc1986..dc1e3cf 100644
              // Last, so that it stays where it is while Update comes and goes.
              .children(self.mode_switch(cx))
      }
-@@ -215,7 +236,7 @@ fn bar_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
+@@ -215,7 +255,7 @@ fn bar_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
      /// The switch between the light and the dark, for whoever has it in the bar. A theme that is only tried on stays so:
      /// it is turned as its own bar does that, where it has another side.
      fn mode_switch(&self, cx: &mut Context<Self>) -> Option<Button> {
@@ -499,7 +584,7 @@ index 5a50435..38103d6 100644
              // The menu itself holds the keyboard; its flyouts are drawn inside it, in layers of their own.
              .when(lv == 0, |menu| {
 diff --git a/crates/glint/installer/installer.nsi b/crates/glint/installer/installer.nsi
-index d9d58a1..ed654be 100644
+index d9d58a1..c3bc504 100644
 --- a/crates/glint/installer/installer.nsi
 +++ b/crates/glint/installer/installer.nsi
 @@ -93,9 +93,9 @@ Var OldMainBinaryName
@@ -510,7 +595,7 @@ index d9d58a1..ed654be 100644
 +Name "Glint LIZE"
  ; Glint: its name and version where NSIS would name itself.
 -BrandingText "${PRODUCTNAME} ${VERSION}"
-+BrandingText "Glint LIZE ${VERSION} (unofficial)"
++BrandingText "Glint LIZE ${VERSION} r2 (unofficial)"
  OutFile "${OUTFILE}"
  
  ; We don't actually use this value as default install path,
@@ -521,7 +606,7 @@ index d9d58a1..ed654be 100644
 -VIAddVersionKey "ProductName" "${PRODUCTNAME}"
 -VIAddVersionKey "FileDescription" "${PRODUCTNAME}"
 +VIAddVersionKey "ProductName" "Glint LIZE"
-+VIAddVersionKey "FileDescription" "Glint LIZE Setup"
++VIAddVersionKey "FileDescription" "Glint LIZE r2 Setup"
  VIAddVersionKey "LegalCopyright" "${COPYRIGHT}"
  VIAddVersionKey "FileVersion" "${VERSION}"
  VIAddVersionKey "ProductVersion" "${VERSION}"
@@ -530,7 +615,7 @@ index d9d58a1..ed654be 100644
  
    ; Registry information for add/remove programs
 -  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "${PRODUCTNAME}"
-+  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "Glint LIZE"
++  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "Glint LIZE r2"
    WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
    WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
 -  WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"

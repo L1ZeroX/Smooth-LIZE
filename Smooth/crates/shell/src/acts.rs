@@ -808,7 +808,7 @@ impl App {
                     self.say("Glint の表示言語", e);
                 }
                 self.st.glint_ja = smooth_platform::glint::japanese();
-                self.act(Act::Url("https://github.com/L1ZeroX/Smooth-LIZE/releases/download/v0.7.3/Glint-LIZE-Setup-1.1.0-x64.exe".into()), at);
+                self.act(Act::Url("https://github.com/L1ZeroX/Smooth-LIZE/releases/download/v0.7.4/Glint-LIZE-Setup-1.1.0-r2-x64.exe".into()), at);
             }
             Act::GlintJapanese(on) => {
                 match smooth_platform::glint::set_japanese(on) {

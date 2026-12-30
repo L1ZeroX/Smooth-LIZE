@@ -18,9 +18,9 @@ using System.Windows.Media.Imaging;
 using Dialog=System.Windows.Forms.FolderBrowserDialog;
 [assembly:AssemblyTitle("Smooth LIZE セットアップ")]
 [assembly:AssemblyProduct("Smooth LIZE")]
-[assembly:AssemblyDescription("Smooth LIZE 0.7.3 非公式カスタム版の日本語セットアップ")]
-[assembly:AssemblyVersion("0.7.3.0")]
-[assembly:AssemblyFileVersion("0.7.3.0")]
+[assembly:AssemblyDescription("Smooth LIZE 0.7.4 非公式カスタム版の日本語セットアップ")]
+[assembly:AssemblyVersion("0.7.4.0")]
+[assembly:AssemblyFileVersion("0.7.4.0")]
 
 class Setup {
     const string M="msi.dll";
@@ -30,10 +30,10 @@ class Setup {
     [DllImport(M)] static extern int MsiSetInternalUI(int level,IntPtr wnd);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd,int id,ref int value,int size);
 #if QA
-    const string Product="{992BA1DD-3B66-4F4C-9527-A591FF81E8F3}", App="Smooth LIZE QA 08";
+    const string Product="{BE6332C6-27BF-4145-B8C2-B721E8F269FB}", App="Smooth LIZE QA 08";
     const string Upgrade="{BA1A6205-6456-4A77-A9F2-5924554344D2}", Component="{B06926CE-405C-447F-A701-B6B5EABB3CA7}";
 #else
-    const string Product="{5D3A7267-8533-4B63-9114-1062663DF187}", App="Smooth LIZE";
+    const string Product="{48FC45D2-3CCA-4532-9991-00862AC8B196}", App="Smooth LIZE";
     const string Upgrade="{0AA4B2DE-7C97-43AB-AA6A-FCF3D35428B1}", Component="{C9B57780-44BC-4A9B-A06B-59230D7873A2}";
 #endif
     static readonly string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -270,8 +270,8 @@ class Setup {
                     var status=E<TextBlock>("GlintStatus");
                     status.Visibility=Visibility.Visible;
                     next.Content="日本語を準備中…";
-                    if(File.Exists(Path.Combine(target,"Glint-LIZE-Setup-1.1.0-x64.exe"))) {
-                        status.Text="保存先の Glint-LIZE-Setup-1.1.0-x64.exe を開いてください。"+await Task.Run(()=>PrepareGlint(target));
+                    if(File.Exists(Path.Combine(target,"Glint-LIZE-Setup-1.1.0-r2-x64.exe"))) {
+                        status.Text="保存先の Glint-LIZE-Setup-1.1.0-r2-x64.exe を開いてください。"+await Task.Run(()=>PrepareGlint(target));
                         E<Button>("OpenBundle").Visibility=Visibility.Visible;
                     } else status.Text="Glint LIZE を保存できませんでした。Smooth の「全般」から入手できます。";
                 }
@@ -334,8 +334,8 @@ class Setup {
             folder.Text=previous;folder.IsReadOnly=true;E<Button>("Browse").IsEnabled=false;
             desk.IsChecked=File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),App+".lnk"));
             E<TextBlock>("ChooseTitle").Text="Smooth LIZE 0.5.0 を更新";
-            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.7.3 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
-            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.7.3 に更新します。";
+            E<TextBlock>("ChooseHelp").Text="前回の保存先を使って 0.7.4 に更新します。\n起動中の Smooth LIZE は、更新する前に終了してください。";
+            E<TextBlock>("Plan").Text="以前の Smooth LIZE のファイルを 0.7.4 に更新します。";
             E<TextBlock>("DoneTitle").Text="更新完了";
         }
         trial=E<RadioButton>("Try");normal=E<RadioButton>("Run");later=E<RadioButton>("Later");
@@ -359,7 +359,7 @@ class Setup {
             ShowPage(i,false);
             if(i==3){
                 E<TextBlock>("GlintStatus").Visibility=E<Button>("OpenBundle").Visibility=Visibility.Visible;
-                E<TextBlock>("GlintStatus").Text="保存先の Glint-LIZE-Setup-1.1.0-x64.exe を開いてください。日本語の準備ができました。";
+                E<TextBlock>("GlintStatus").Text="保存先の Glint-LIZE-Setup-1.1.0-r2-x64.exe を開いてください。日本語の準備ができました。";
                 trial.IsEnabled=normal.IsEnabled=true;normal.IsChecked=true;E<TextBlock>("After").Text="お試しを終えたら Smooth を一度終了して、スタートメニューから通常起動できます。";}
             if(i==2)E<TextBlock>("Keep").Text="日本語の2列スタートで開きます。デスクトップのフォルダーは通常どおり開きます。";
             root.Measure(new Size(784,485));root.Arrange(new Rect(0,0,784,485));root.UpdateLayout();

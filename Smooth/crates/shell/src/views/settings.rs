@@ -550,15 +550,17 @@ fn general(l: &mut List) {
     let cfg = &st.cfg;
     l.section("デスクトップ");
     l.toggle("デスクトップの右クリックメニュー", "Smooth の外観を使用。Shift を押しながら右クリックで標準表示", cfg.look.desk_menu, |c| c.look.desk_menu ^= true);
-    l.toggle("ファイルとフォルダーの右クリックメニュー", "エクスプローラーで使用。Glint は項目を Shift＋右クリック", cfg.look.file_menu, |c| c.look.file_menu ^= true);
+    l.toggle("ファイルとフォルダーの右クリックメニュー", "エクスプローラーで使用。Glint LIZE は LIZE オンで項目を右クリック", cfg.look.file_menu, |c| c.look.file_menu ^= true);
     l.toggle("ほかのアプリの右クリックメニュー", "Windows 標準のメニューに適用。アプリ独自のメニューはそのまま", cfg.look.app_menu, |c| c.look.app_menu ^= true);
     if cfg.look.desk_menu || cfg.look.file_menu {
         l.toggle("右クリックで直接 Smooth メニューを開く", "Windows 11 の「その他のオプションを確認」を自動で開きます", cfg.look.desk_expand, |c| c.look.desk_expand ^= true);
     }
     l.toggle("右クリックのアニメーション", "アイコンから開き、選択中の項目を浮かせます", cfg.look.desk_motion, |c| c.look.desk_motion ^= true);
-    if !st.glint_available && !st.glint_installed {
-        l.button("Glint LIZE を入手", "日本語を準備して LIZE 版を取得。設定済みの言語は保持します", "ダウンロード", Act::GlintDownload);
-    } else {
+    let installed = st.glint_available || st.glint_installed;
+    l.button(if installed { "Glint LIZE を更新" } else { "Glint LIZE を入手" },
+        "1.1.0 r2 のセットアップを取得。起動中の Glint を終了してから実行してください",
+        "ダウンロード", Act::GlintDownload);
+    if installed {
         let hint = if !st.glint_available { "Glint の Windows 設定で「Glint で開く」を有効にしてください" }
             else if st.glint_failed { "変更できませんでした。Glint の Windows 設定を確認してください" }
             else { "通常のフォルダーが対象です。Win＋E は Glint 側の設定に従います" };

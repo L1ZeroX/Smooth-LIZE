@@ -1,4 +1,4 @@
-// Smooth LIZE 0.7.3 - menu companion, GPL-3.0-only
+// Smooth LIZE 0.7.4 - menu companion, GPL-3.0-only
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 [assembly:System.Reflection.AssemblyTitle("Smooth LIZE Menu")]
-[assembly:System.Reflection.AssemblyVersion("0.7.3.0")]
+[assembly:System.Reflection.AssemblyVersion("0.7.4.0")]
 namespace LizeDesk {
  internal static partial class Desk {
   internal static readonly string Bin=AppDomain.CurrentDomain.BaseDirectory;

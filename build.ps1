@@ -6,7 +6,7 @@ $work=Join-Path $base 'dist'
 $csc=(Get-ChildItem -Path 'C:\Program Files*\Microsoft Visual Studio\*\*\MSBuild\Current\Bin\Roslyn\csc.exe' -File | Select-Object -First 1).FullName
 if(!$csc){throw 'Install the Visual Studio MSBuild tools with .NET Framework 4.8'}
 $env:SMOOTH_ISWEEP_EXE=$null
-if(!(Test-Path -LiteralPath "$work\Glint-LIZE-Setup-1.1.0-x64.exe" -PathType Leaf)){throw 'Build the Glint installer first (Glint/BUILD.md)'}
+if(!(Test-Path -LiteralPath "$work\Glint-LIZE-Setup-1.1.0-r2-x64.exe" -PathType Leaf)){throw 'Build the Glint installer first (Glint/BUILD.md)'}
 if(!$Binary) {
     Push-Location "$base\Smooth"
     try {
@@ -57,7 +57,7 @@ try {
 "Readme.txt" Guide
 "source.zip" Source
 "SmoothMenu.exe" MenuApp
-"Glint-LIZE-Setup-1.1.0-x64.exe" GlintSetup
+"Glint-LIZE-Setup-1.1.0-r2-x64.exe" GlintSetup
 '@ | Set-Content payload.ddf -Encoding ASCII
     makecab.exe /F payload.ddf | Select-Object -Last 2
     Confirm-BuildResult
@@ -71,13 +71,13 @@ try {
         $refs=@("System.Xaml.dll","WindowsBase.dll","PresentationFramework.dll","PresentationCore.dll") | ForEach-Object {if(Test-Path "$fw\WPF\$_"){"/r:$fw\WPF\$_"}else{"/r:$fw\$_"}}
         $res=@('/resource:SmoothLIZE.msi,app','/resource:smooth.ico,icon',"/resource:$base\Setup.xaml,ui",'/resource:LICENSE.txt,license',"/resource:$base\defaults.toml,defaults")
         $options=@('/nologo','/target:winexe','/optimize+','/platform:x64','/deterministic',"/win32manifest:$base\Setup.manifest",'/win32icon:smooth.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/codepage:65001')
-        & $csc @options @refs @res /out:Smooth-LIZE-Setup-0.7.3-x64.exe "$base\Setup.cs"
+        & $csc @options @refs @res /out:Smooth-LIZE-Setup-0.7.4-x64.exe "$base\Setup.cs"
         Confirm-BuildResult
         if ($QA) {
             $res[0]='/resource:qa.msi,app'
             & $csc @options @refs @res /define:QA /out:Wizard-QA.exe "$base\Setup.cs"
             Confirm-BuildResult
         }
-        Get-FileHash .\Smooth-LIZE-Setup-0.7.3-x64.exe
+        Get-FileHash .\Smooth-LIZE-Setup-0.7.4-x64.exe
     }
 } finally {Pop-Location}
