@@ -557,7 +557,7 @@ fn general(l: &mut List) {
     }
     l.toggle("右クリックのアニメーション", "アイコンから開き、選択中の項目を浮かせます", cfg.look.desk_motion, |c| c.look.desk_motion ^= true);
     if !st.glint_available && !st.glint_installed {
-        l.button("Glint を入手", "日本語を準備して公式セットアップを取得。設定済みの言語は保持します", "ダウンロード", Act::GlintDownload);
+        l.button("Glint LIZE を入手", "日本語を準備して LIZE 版を取得。設定済みの言語は保持します", "ダウンロード", Act::GlintDownload);
     } else {
         let hint = if !st.glint_available { "Glint の Windows 設定で「Glint で開く」を有効にしてください" }
             else if st.glint_failed { "変更できませんでした。Glint の Windows 設定を確認してください" }

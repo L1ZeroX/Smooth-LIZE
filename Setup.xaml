@@ -35,7 +35,7 @@
  </Canvas>
  <StackPanel Margin="22,28,20,0">
    <StackPanel Orientation="Horizontal" Margin="4,0,0,6"><Image Name="Logo" Width="38" Height="38" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="Smooth" FontFamily="Segoe UI" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,3"/></StackPanel>
-   <TextBlock Text="LIZE   ·   非公式版   /   0.7.2" FontSize="12" Margin="7,3,0,27" Foreground="#D9D7FB"/>
+   <TextBlock Text="LIZE   ·   非公式版   /   0.7.3" FontSize="12" Margin="7,3,0,27" Foreground="#D9D7FB"/>
    <Border Name="B0" CornerRadius="10"><TextBlock Name="T0" Style="{StaticResource Step}" Text="01     はじめに"/></Border>
    <Border Name="B1" CornerRadius="10" Margin="0,3"><TextBlock Name="T1" Style="{StaticResource Step}" Text="02     インストール先"/></Border>
    <Border Name="B2" CornerRadius="10"><TextBlock Name="T2" Style="{StaticResource Step}" Text="03     内容の確認"/></Border>
@@ -90,18 +90,19 @@
      <TextBlock Name="Links"/>
    </StackPanel></Border>
    <TextBlock Name="Keep" Style="{StaticResource Sub}"/>
-   <CheckBox Name="GlintDownload" IsChecked="False" Margin="0,12,0,0" Content="Glint 1.1.0 もダウンロードし、日本語を準備する（任意）"/>
-   <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,3,0,0" Text="公式版（約 32 MB）は自動実行しません。導入済みの場合も言語が未設定なら日本語になります。"/>
+   <CheckBox Name="GlintDownload" IsChecked="False" Margin="0,12,0,0" Content="Glint LIZE 1.1.0 のセットアップも保存する（任意）"/>
+   <TextBlock Style="{StaticResource Sub}" FontSize="12" Margin="0,3,0,0" Text="日本語を準備します。完了後、保存先から起動してください。通常版 Glint と同じ場所を使います。"/>
    <ProgressBar Name="Progress" Visibility="Collapsed" Margin="0,8,0,0" Height="6" Foreground="#ABA7FC" Background="#292C45" BorderThickness="0"/>
   </StackPanel>
   <StackPanel Name="Page3" Visibility="Collapsed">
    <TextBlock Name="DoneTitle" Text="インストール完了" Style="{StaticResource Title}"/>
    <TextBlock Name="DoneInfo" Style="{StaticResource Sub}" Text="スタートメニューから「Smooth LIZE」を開けます。"/>
    <TextBlock Name="GlintStatus" FontSize="13" Foreground="#BFD4FF" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,9,0,0"/>
-   <TextBlock Text="完了後の操作" Style="{StaticResource Field}" Margin="0,23,0,4"/>
-   <RadioButton Name="Try" Foreground="White" GroupName="Launch" Padding="6,0" Margin="0,9" VerticalContentAlignment="Center" Content="お試しで起動  ·  Windows のタスクバーを残す"/>
-   <RadioButton Name="Run" Foreground="White" GroupName="Launch" Padding="6,0" Margin="0,9" VerticalContentAlignment="Center" IsChecked="True" Content="通常起動  ·  Smooth のバーを使う"/>
-   <RadioButton Name="Later" Foreground="White" GroupName="Launch" Padding="6,0" Margin="0,9" VerticalContentAlignment="Center" Content="今は起動しない"/>
+   <Button Name="OpenBundle" Visibility="Collapsed" HorizontalAlignment="Left" Padding="11,5" FontSize="12" Margin="0,6,0,0" Content="Glint LIZE の保存先を開く"/>
+   <TextBlock Text="完了後の操作" Style="{StaticResource Field}" Margin="0,12,0,3"/>
+   <RadioButton Name="Try" Foreground="White" GroupName="Launch" Padding="6,0" Margin="0,6" VerticalContentAlignment="Center" Content="お試しで起動  ·  Windows のタスクバーを残す"/>
+   <RadioButton Name="Run" Foreground="White" GroupName="Launch" Padding="6,0" Margin="0,6" VerticalContentAlignment="Center" IsChecked="True" Content="通常起動  ·  Smooth のバーを使う"/>
+   <RadioButton Name="Later" Foreground="White" GroupName="Launch" Padding="6,0" Margin="0,6" VerticalContentAlignment="Center" Content="今は起動しない"/>
    <TextBlock Name="After" Style="{StaticResource Sub}" Margin="0,14,0,0" FontSize="13" Text="通常起動するとデスクトップの右クリックも切り替わります。Shift を押しながら右クリックで標準のメニューを開けます。"/>
   </StackPanel>
  </Grid>

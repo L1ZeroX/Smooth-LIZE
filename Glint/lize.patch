@@ -1,0 +1,568 @@
+diff --git a/crates/glint-explorer/src/persistence.rs b/crates/glint-explorer/src/persistence.rs
+index 6137f1d..6e50454 100644
+--- a/crates/glint-explorer/src/persistence.rs
++++ b/crates/glint-explorer/src/persistence.rs
+@@ -90,6 +90,17 @@ pub fn first_settings() -> Settings {
+     if glint_core::portable::is_portable() {
+         settings.quick_shortcut = None;
+     }
++    if crate::theme::lize::enabled() {
++        settings.app.auto_update = false;
++        settings.sidebar.sidebar_tiles = false;
++        settings.sidebar.folder_tree = true;
++        settings.sidebar_width = Some(216.);
++        settings.preview.show_preview_pane = false;
++        settings.list.double_click_up = true;
++        settings.windows_icons.on = true;
++        settings.windows_icons.types = vec![String::from("zip")];
++        settings.style.density = glint_model::style::Density::Compact;
++    }
+     settings
+ }
+ 
+diff --git a/crates/glint-kit/src/theme.rs b/crates/glint-kit/src/theme.rs
+index e1b498f..148ee5e 100644
+--- a/crates/glint-kit/src/theme.rs
++++ b/crates/glint-kit/src/theme.rs
+@@ -36,6 +36,7 @@
+ mod inks;
+ mod marks;
+ pub mod motion;
++pub mod lize;
+ mod outfit;
+ mod palette;
+ pub mod region;
+@@ -608,7 +609,8 @@ fn place_notices(theme: &mut Theme, place: NoticePlace) {
+ }
+ 
+ /// Stores the settings the theme reads, and returns whether they changed. [`apply`] shows them.
+-pub fn set_looks(cx: &mut App, looks: Looks) -> bool {
++pub fn set_looks(cx: &mut App, mut looks: Looks) -> bool {
++    lize::style(&mut looks);
+     let Some(theme) = cx.try_global::<GlintTheme>() else {
+         cx.set_global(GlintTheme::unapplied(looks));
+         turn::show(Colors::new(Dress::plain(Tokens::light()), None, false), false, cx);
+diff --git a/crates/glint-kit/src/theme/glass.rs b/crates/glint-kit/src/theme/glass.rs
+index 338ee95..0310500 100644
+--- a/crates/glint-kit/src/theme/glass.rs
++++ b/crates/glint-kit/src/theme/glass.rs
+@@ -244,7 +244,13 @@ pub(super) fn glass_in(style: &Style, pane: Pane, own: Hsla, t: &Tokens) -> Opti
+         shadow_radius: shadow_radius * wide,
+         shadow_y: shadow_y * wide,
+         tint: Hsla {
+-            a: glass.tint.share(),
++            a: if super::lize::enabled() && pane == Pane::Sheet {
++                // A little more ink behind filenames than behind the navigation pane.
++                let base = glass.tint.share();
++                base + (1.0 - base) * 0.44
++            } else {
++                glass.tint.share()
++            },
+             ..own
+         },
+         darkness,
+diff --git a/crates/glint-kit/src/theme/lize.rs b/crates/glint-kit/src/theme/lize.rs
+new file mode 100644
+index 0000000..51fab7e
+--- /dev/null
++++ b/crates/glint-kit/src/theme/lize.rs
+@@ -0,0 +1,215 @@
++//! Glint LIZE. Read only the appearance fields of Smooth on focus, never in paint.
++use super::{App, Backdrop, Looks, Percent, ThemeSetting};
++use glint_model::style::{AccentFrom, Color, Corners, Fill, GlassKind, GlassOn, Motion};
++use std::{cell::Cell, path::PathBuf};
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++struct Look {
++    theme: ThemeSetting,
++    glass: GlassOn,
++    tint: u8,
++    accent: Option<Color>,
++    motion: Motion,
++    speed: u8,
++    menu_motion: bool,
++}
++
++impl Default for Look {
++    fn default() -> Self {
++        Self {
++            theme: ThemeSetting::System,
++            glass: GlassOn::All,
++            tint: 44,
++            accent: Some(Color([147, 148, 237])),
++            motion: Motion::Usual,
++            speed: 100,
++            menu_motion: false,
++        }
++    }
++}
++
++thread_local! {
++    static CURRENT: Cell<Option<Look>> = const { Cell::new(None) };
++}
++
++fn parse(text: &str) -> Look {
++    let mut out = Look::default();
++    let mut inside = false;
++    for line in text.lines().map(str::trim) {
++        if line.starts_with('[') {
++            inside = line == "[look]";
++            continue;
++        }
++        if !inside {
++            continue;
++        }
++        let Some((k, v)) = line.split_once('=') else { continue };
++        let value = v.trim().trim_matches(['"', '\'']);
++        match (k.trim(), value) {
++            ("desk_motion", "true") => out.menu_motion = true,
++            ("theme", "dark") => out.theme = ThemeSetting::Dark,
++            ("theme", "light") => out.theme = ThemeSetting::Light,
++            ("glass", "solid") => out.glass = GlassOn::None,
++            ("glass", "wallpaper") => out.glass = GlassOn::Panels,
++            ("accent", "windows") => out.accent = None,
++            ("accent", color) => {
++                if let Some(c) = Color::parse(color) {
++                    out.accent = Some(c);
++                }
++            }
++            ("tint", s) => {
++                if let Ok(v) = s.parse::<f32>()
++                    && v.is_finite()
++                {
++                    out.tint = (v.clamp(0.3, 0.95) * 100.).round() as u8;
++                }
++            }
++            ("speed", "snappy") => out.speed = 76,
++            ("speed", "relaxed") => out.speed = 132,
++            ("style", "springy") => out.motion = Motion::Springy,
++            _ => {}
++        }
++    }
++    out
++}
++
++fn flag() -> Option<PathBuf> {
++    Some(std::env::current_exe().ok()?.parent()?.join("data/lize-mode.txt"))
++}
++
++fn load() -> Option<Look> {
++    if flag()
++        .and_then(|p| std::fs::read_to_string(p).ok())
++        .is_some_and(|s| s.trim() == "off")
++    {
++        return None;
++    }
++    let path = std::env::var_os("SMOOTH_HOME")
++        .map(PathBuf::from)
++        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Smooth")));
++    let text = path.and_then(|p| {
++        let p = p.join("config.toml");
++        if std::fs::metadata(&p).ok()?.len() > 2_097_152 {
++            return None;
++        }
++        std::fs::read_to_string(p).ok()
++    });
++    Some(text.as_deref().map(parse).unwrap_or_default())
++}
++
++/// Load appearance before opening a workspace.
++pub fn init() {
++    if !cfg!(any(test, feature = "test-support")) {
++        CURRENT.set(load());
++    }
++}
++
++/// Whether this copy follows Smooth.
++pub fn enabled() -> bool {
++    CURRENT.get().is_some()
++}
++
++/// Store the switch in this copy only.
++pub fn toggle(cx: &mut App, original: Looks) {
++    if let Some(path) = flag() {
++        let _ = std::fs::create_dir_all(path.parent().expect("mode file has a parent"));
++        if std::fs::write(&path, if enabled() { "off" } else { "on" }).is_ok() {
++            refresh(cx, original);
++        }
++    }
++}
++
++/// Follow a changed theme when a window regains focus.
++pub fn refresh(cx: &mut App, original: Looks) {
++    if cfg!(any(test, feature = "test-support")) {
++        return;
++    }
++    let new = load();
++    if CURRENT.replace(new) != new {
++        super::set_looks(cx, original);
++        super::motion::fade_hovers();
++        super::apply(cx);
++        cx.refresh_windows();
++    }
++}
++
++/// Both menu levels follow the Smooth context-menu switch, independently of hover.
++pub fn menu_motion() -> bool {
++    CURRENT.get().is_none_or(|look| look.menu_motion)
++}
++
++pub(super) fn style(looks: &mut Looks) {
++    let Some(s) = CURRENT.get() else {
++        return;
++    };
++    looks.theme = s.theme;
++    looks.backdrop = if s.glass == GlassOn::None {
++        Backdrop::Solid
++    } else {
++        Backdrop::Mica
++    };
++    let style = &mut looks.style;
++    style.glass.on = s.glass;
++    style.glass.kind = GlassKind::Acrylic;
++    style.glass.tint = Percent::new(s.tint);
++    style.corners = Corners::Round;
++    style.round.controls = Some(Corners::Round);
++    style.round.rows = Some(Corners::Round);
++    style.round.panels = Some(Corners::Full);
++    // A smoked rail, quieter file surface, and a lighter inset floating sheet.
++    for (palette, window, rail, sheet, panel, line) in [
++        (
++            &mut style.dark,
++            [23, 24, 31],
++            [38, 39, 49],
++            [28, 29, 37],
++            [44, 45, 55],
++            [63, 64, 75],
++        ),
++        (
++            &mut style.light,
++            [241, 242, 249],
++            [231, 233, 244],
++            [250, 250, 254],
++            [255, 255, 255],
++            [217, 219, 231],
++        ),
++    ] {
++        palette.window = Some(Fill::plain(Color(window)));
++        palette.sidebar = Some(Fill::plain(Color(rail)));
++        palette.sheet = Some(Color(sheet));
++        palette.panel = Some(Color(panel));
++        palette.line = Some(Color(line));
++    }
++    style.motion = s.motion;
++    style.marks = glint_model::style::Marks::Fill;
++    style.accent = if s.accent.is_some() {
++        AccentFrom::Own
++    } else {
++        AccentFrom::Windows
++    };
++    if let Some(color) = s.accent {
++        looks.accent = super::Accent::Glint;
++        style.dark.accent = Some(Fill::plain(color));
++        style.light.accent = Some(Fill::plain(color));
++    }
++}
++pub(super) fn rate(original: f32) -> f32 {
++    CURRENT.get().map_or(original, |s| f32::from(s.speed) / 100.)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn only_appearance() {
++        let s = parse(
++            "[look]\ntheme = \"dark\"\nglass = \"solid\"\nspeed = \"snappy\"\ntint=0.45\n[other]\ntheme=\"light\"",
++        );
++        assert!(s.theme == ThemeSetting::Dark && s.glass == GlassOn::None && s.speed == 76 && s.tint == 45);
++        assert!(!s.menu_motion);
++        assert!(parse("[look]\ndesk_motion = true").menu_motion);
++        assert_eq!(parse("[look]\ntint=NaN").tint, 44);
++        assert_eq!(parse("[look]\ntint=100").tint, 95);
++    }
++}
+diff --git a/crates/glint-kit/src/theme/motion.rs b/crates/glint-kit/src/theme/motion.rs
+index d34b0d0..781955f 100644
+--- a/crates/glint-kit/src/theme/motion.rs
++++ b/crates/glint-kit/src/theme/motion.rs
+@@ -57,7 +57,7 @@ const fn times(motion: Motion) -> f32 {
+ 
+ /// How much larger a picture is drawn while the pointer is on what it stands for (a tile's thumbnail, a
+ /// drive's icon): it comes toward the eye. Paint only (`paint_scale`): nothing is laid out again.
+-pub const LIFT: f32 = 1.04;
++pub const LIFT: f32 = 1.065;
+ /// And while it is pressed: it gives under the finger.
+ pub const PRESS: f32 = 0.97;
+ /// How much smaller something that pops in (a menu, a dialog) starts.
+@@ -73,6 +73,13 @@ const fn times(motion: Motion) -> f32 {
+ /// person has things spring, they go past where they land, and so past 1, and back.
+ #[must_use]
+ pub fn enter(t: f32) -> f32 {
++    if super::lize::enabled() {
++        return if MOTION.get() == Motion::Springy {
++            bezier(0.22, 1.22, 0.38, 1., t)
++        } else {
++            bezier(0.20, 0.86, 0.22, 1., t)
++        };
++    }
+     match MOTION.get() {
+         Motion::Springy => bezier(0.3, 1.7, 0.45, 1.0, t),
+         Motion::Quick | Motion::Usual | Motion::Slow => bezier(0.16, 1.0, 0.3, 1.0, t),
+@@ -82,6 +89,9 @@ pub fn enter(t: f32) -> f32 {
+ /// The curve things move between two places on (`cubic-bezier(0.2, 0, 0, 1)`), and past the second one where they spring.
+ #[must_use]
+ pub fn glide(t: f32) -> f32 {
++    if super::lize::enabled() {
++        return bezier(0.28, 0.08, 0.18, 1., t);
++    }
+     match MOTION.get() {
+         Motion::Springy => bezier(0.3, 1.45, 0.4, 1.0, t),
+         Motion::Quick | Motion::Usual | Motion::Slow => bezier(0.2, 0.0, 0.0, 1.0, t),
+@@ -92,7 +102,7 @@ pub fn glide(t: f32) -> f32 {
+ /// longer where a debug build is asked to slow them for a look.
+ #[must_use]
+ pub fn slowed() -> f32 {
+-    times(MOTION.get()) * for_a_look()
++    super::lize::rate(times(MOTION.get())) * for_a_look()
+ }
+ 
+ /// How many times as long everything takes in a debug build that is asked for it (`GLINT_SLOW_MOTION=8`).
+@@ -165,8 +175,8 @@ pub fn init(cx: &mut App) {
+ }
+ 
+ /// Has what is under the pointer light up and go out in the time that is chosen.
+-fn fade_hovers() {
+-    let over = |usual: Duration| usual.mul_f32(times(MOTION.get()));
++pub(super) fn fade_hovers() {
++    let over = |usual: Duration| usual.mul_f32(super::lize::rate(times(MOTION.get())));
+     gpui_kit::set_hover_fade(Some((over(HOVER_IN), over(HOVER_OUT))));
+ }
+ 
+diff --git a/crates/glint-kit/src/theme/palette.rs b/crates/glint-kit/src/theme/palette.rs
+index 424225a..043e15a 100644
+--- a/crates/glint-kit/src/theme/palette.rs
++++ b/crates/glint-kit/src/theme/palette.rs
+@@ -142,6 +142,12 @@ pub(super) fn new(t: Tokens, style: &Style) -> Self {
+             select(&mut t, selection.first);
+         }
+         let mut sheet = thin(veil(ruled(t, style.lines, palette.line), style), style);
++        if super::lize::enabled() {
++            // The same quiet, borderless highlight as the Smooth launcher.
++            sheet.accent = sheet.foreground.opacity(if sheet.dark { 0.069 } else { 0.054 });
++            sheet.selected = sheet.foreground.opacity(if sheet.dark { 0.12 } else { 0.095 });
++            sheet.selected_hover = sheet.foreground.opacity(if sheet.dark { 0.165 } else { 0.13 });
++        }
+         sheet.ground = Ground::plain(sheet.background);
+         Self {
+             // As it was, where nothing says another: a color that goes there and back is a hair off.
+diff --git a/crates/glint-ui/src/lib.rs b/crates/glint-ui/src/lib.rs
+index 35337aa..08a278c 100644
+--- a/crates/glint-ui/src/lib.rs
++++ b/crates/glint-ui/src/lib.rs
+@@ -76,6 +76,7 @@ pub fn run() -> i32 {
+             cx.set_app_identity(glint_core::host::IDENTIFIER, "Glint");
+         }
+         glint_core::startup::mark("kit");
++        theme::lize::init();
+         state::init(cx);
+         // The saved state, its settings first: the theme reads them.
+         persistence::init(cx);
+diff --git a/crates/glint-ui/src/workspace/chrome.rs b/crates/glint-ui/src/workspace/chrome.rs
+index fbc1986..dc1e3cf 100644
+--- a/crates/glint-ui/src/workspace/chrome.rs
++++ b/crates/glint-ui/src/workspace/chrome.rs
+@@ -208,6 +208,27 @@ fn bar_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
+             .px(space(1.))
+             // 'Update' while a newer Glint is ready (a spinner while it downloads).
+             .children(crate::updater::update_button(cx))
++            .when(self.dialog.is_none(), |bar| {
++                let sync = theme::lize::enabled();
++                let label = if sync {
++                    "LIZE モードをオフにする"
++                } else {
++                    "Smooth と同期して、Windows の右クリックを優先"
++                };
++                bar.child(
++                    Button::new("lize-mode")
++                        .ghost()
++                        .small()
++                        .selected(sync)
++                        .accessibility_label(label)
++                        .tooltip(label)
++                        .child("LIZE")
++                        .on_click(cx.listener(|_, _, _, cx| {
++                            let own = theme::Looks::from(state::settings(cx));
++                            theme::lize::toggle(cx, own);
++                        })),
++                )
++            })
+             // Last, so that it stays where it is while Update comes and goes.
+             .children(self.mode_switch(cx))
+     }
+@@ -215,7 +236,7 @@ fn bar_end(&self, cx: &mut Context<Self>) -> impl IntoElement {
+     /// The switch between the light and the dark, for whoever has it in the bar. A theme that is only tried on stays so:
+     /// it is turned as its own bar does that, where it has another side.
+     fn mode_switch(&self, cx: &mut Context<Self>) -> Option<Button> {
+-        if self.dialog.is_some() || !state::settings(cx).title_bar.mode_switch {
++        if theme::lize::enabled() || self.dialog.is_some() || !state::settings(cx).title_bar.mode_switch {
+             return None;
+         }
+         let (sign, name) = if theme::is_dark(cx) {
+diff --git a/crates/glint-ui/src/workspace/mod.rs b/crates/glint-ui/src/workspace/mod.rs
+index 10301bb..8dbc270 100644
+--- a/crates/glint-ui/src/workspace/mod.rs
++++ b/crates/glint-ui/src/workspace/mod.rs
+@@ -443,6 +443,8 @@ fn follow_shared_state(window: &mut Window, cx: &mut Context<Self>) -> Vec<Subsc
+         // Glint that has stopped moving).
+         subscriptions.push(cx.observe_window_activation(window, |_, window, cx| {
+             if window.is_window_active() {
++                let own = theme::Looks::from(state::settings(cx));
++                theme::lize::refresh(cx, own);
+                 theme::motion::sync_with_windows(cx);
+                 theme::glass::sync_with_windows(cx);
+                 theme::sync_scrollbars_with_windows(cx);
+diff --git a/crates/glint-views/src/components/file_list/cells.rs b/crates/glint-views/src/components/file_list/cells.rs
+index 447e213..dbec63f 100644
+--- a/crates/glint-views/src/components/file_list/cells.rs
++++ b/crates/glint-views/src/components/file_list/cells.rs
+@@ -445,6 +445,9 @@ fn item_row(
+         // holding the cells. The line around it is what is clicked, named and measured.
+         let fill = row_start()
+             .id(("file-row-fill", i))
++            .when(theme::lize::enabled() && !cx.reduce_motion(), |row| {
++                row.group("lize-row")
++            })
+             .relative()
+             .size_full()
+             .min_w_0()
+@@ -635,6 +638,18 @@ fn name_cell(&self, row: &RowCtx, read: &mut RowRead, cx: &mut Context<Self>) ->
+             Some((from, along)) => crate::stage::flown(mark, from, None, along).into_any_element(),
+             None => mark,
+         };
++        let mark = if theme::lize::enabled() && !cx.reduce_motion() && !renaming && flying.is_none() {
++            div()
++                .id(("lize-row-icon", i))
++                .size(across)
++                .flex_none()
++                .child(mark)
++                .group_hover("lize-row", |s| s.paint_scale(1.10))
++                .group_active("lize-row", |s| s.paint_scale(theme::motion::PRESS))
++                .into_any_element()
++        } else {
++            mark
++        };
+         let list = cx.entity();
+         let mut name_cell = row_start().id(("file-list-name", i)).gap(space(2.)).flex_1().min_w_0();
+         name_cell = if let Some(rename) = self.rename.as_ref().filter(|_| renaming) {
+diff --git a/crates/glint-views/src/components/menus/opening.rs b/crates/glint-views/src/components/menus/opening.rs
+index 6e01a86..66dbbf2 100644
+--- a/crates/glint-views/src/components/menus/opening.rs
++++ b/crates/glint-views/src/components/menus/opening.rs
+@@ -42,13 +42,14 @@ pub fn open_list_menu(
+         window: &mut Window,
+         cx: &mut Context<Self>,
+     ) {
++        let direct = at.is_some() && crate::theme::lize::enabled();
+         let at = Self::anchor(at, window);
+         let chosen = Self::chosen(pane, target, cx);
+         if chosen.is_empty() {
+             return self.open_background_menu(pane, Some(at), window, cx);
+         }
+-        // Shift+right-click: Windows' own menu at once.
+-        if shift && shell_menu_fits(&chosen) {
++        // LIZE reverses only a real pointer request. Keep the keyboard route and virtual items.
++        if (shift ^ direct) && shell_menu_fits(&chosen) {
+             let paths = chosen.iter().map(|e| e.path.clone()).collect();
+             return self.show_windows_menu(paths, at, window, cx);
+         }
+diff --git a/crates/glint-views/src/components/menus/view/draw.rs b/crates/glint-views/src/components/menus/view/draw.rs
+index 5a50435..38103d6 100644
+--- a/crates/glint-views/src/components/menus/view/draw.rs
++++ b/crates/glint-views/src/components/menus/view/draw.rs
+@@ -1025,6 +1025,9 @@ pub(super) fn render_column(
+             .children(extras);
+         // It arrives once, when it opens, and what closes fades out where it was. A flyout that gives way to
+         // another is simply gone: the next one is in its place.
++        if !theme::lize::menu_motion() {
++            return column.into_any_element();
++        }
+         let (key, how) = arrival;
+         leaves(("menu-column", lv), arrives(key, column, how))
+             .toward(how.origin())
+@@ -1058,6 +1061,7 @@ fn column_frame(
+             .rounded(theme::size::RADIUS_FLOAT)
+             .text_start()
+             .floats(cx)
++            .when(theme::lize::enabled(), |menu| menu.rounded(px(17.)))
+             .when_some(kept_height, |menu, height| menu.min_h(px(height)))
+             // The menu itself holds the keyboard; its flyouts are drawn inside it, in layers of their own.
+             .when(lv == 0, |menu| {
+diff --git a/crates/glint/installer/installer.nsi b/crates/glint/installer/installer.nsi
+index d9d58a1..ed654be 100644
+--- a/crates/glint/installer/installer.nsi
++++ b/crates/glint/installer/installer.nsi
+@@ -93,9 +93,9 @@ Var OldMainBinaryName
+ ; Glint: what /UNPACK does before, after and in place of the rest.
+ !include "${__FILEDIR__}\portable.nsh"
+ 
+-Name "${PRODUCTNAME}"
++Name "Glint LIZE"
+ ; Glint: its name and version where NSIS would name itself.
+-BrandingText "${PRODUCTNAME} ${VERSION}"
++BrandingText "Glint LIZE ${VERSION} (unofficial)"
+ OutFile "${OUTFILE}"
+ 
+ ; We don't actually use this value as default install path,
+@@ -105,8 +105,8 @@ OutFile "${OUTFILE}"
+ InstallDir "${PLACEHOLDER_INSTALL_DIR}"
+ 
+ VIProductVersion "${VERSIONWITHBUILD}"
+-VIAddVersionKey "ProductName" "${PRODUCTNAME}"
+-VIAddVersionKey "FileDescription" "${PRODUCTNAME}"
++VIAddVersionKey "ProductName" "Glint LIZE"
++VIAddVersionKey "FileDescription" "Glint LIZE Setup"
+ VIAddVersionKey "LegalCopyright" "${COPYRIGHT}"
+ VIAddVersionKey "FileVersion" "${VERSION}"
+ VIAddVersionKey "ProductVersion" "${VERSION}"
+@@ -521,10 +521,10 @@ Section Install
+   WriteRegStr SHCTX "${UNINSTKEY}" "MainBinaryName" "${MAINBINARYNAME}.exe"
+ 
+   ; Registry information for add/remove programs
+-  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "${PRODUCTNAME}"
++  WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "Glint LIZE"
+   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
+   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
+-  WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "${MANUFACTURER}"
++  WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "L1ZeroX (unofficial)"
+   WriteRegStr SHCTX "${UNINSTKEY}" "InstallLocation" "$\"$INSTDIR$\""
+   WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+   WriteRegDWORD SHCTX "${UNINSTKEY}" "NoModify" "1"
+diff --git a/scripts/windows10-imports.json b/scripts/windows10-imports.json
+index fb708f3..2a6743a 100644
+--- a/scripts/windows10-imports.json
++++ b/scripts/windows10-imports.json
+@@ -405,6 +405,7 @@
+             "HeapSize",
+             "HeapValidate",
+             "InitializeCriticalSection",
++            "InitializeCriticalSectionAndSpinCount",
+             "InitializeCriticalSectionEx",
+             "InitializeProcThreadAttributeList",
+             "InitializeSListHead",
+@@ -499,6 +500,7 @@
+             "TerminateProcess",
+             "TlsAlloc",
+             "TlsFree",
++            "TlsGetValue",
+             "TlsSetValue",
+             "TryAcquireSRWLockExclusive",
+             "TryEnterCriticalSection",
+@@ -821,6 +823,7 @@
+             "WinVerifyTrust"
+         ],
+         "ws2_32.dll": [
++            "#18",
+             "WSAGetLastError",
+             "WSAIoctl",
+             "WSASend",

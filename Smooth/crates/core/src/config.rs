@@ -1239,7 +1239,7 @@ impl Default for Look {
             saving: Saving::Windows,
             marquee: true,
             album_colour: true,
-            desk_motion: true,
+            desk_motion: false,
             desk_lift: false,
             desk_menu: true,
             file_menu: true,
@@ -1627,7 +1627,7 @@ tint = 0.44368422
 style = "calm"
 speed = "normal"
 desk_lift = false
-desk_motion = true
+desk_motion = false
 desk_menu = true
 file_menu = true
 app_menu = false
@@ -1773,7 +1773,7 @@ mod tests {
         assert_eq!(cfg.bar.reveal_delay(1, false, true), Some(450));
         assert_eq!(cfg.bar.right.last(), Some(&Island::ShowDesktop));
         assert!(cfg.bar.hide == Hide::Covered && cfg.bar.magnify && cfg.bar.floating_panels);
-        assert!(cfg.look.desk_menu && cfg.look.file_menu && cfg.look.desk_expand && cfg.look.desk_motion && cfg.general.win_key);
+        assert!(cfg.look.desk_menu && cfg.look.file_menu && cfg.look.desk_expand && !cfg.look.desk_motion && cfg.general.win_key);
         assert!(cfg.search.classic_start && cfg.search.start_chatgpt && !cfg.search.start_claude && !cfg.search.start_gemini);
         assert!(cfg.bar.pins.is_none() && cfg.bar.start_pins.is_none() && cfg.general.name.is_empty());
     }

@@ -1,4 +1,4 @@
-# Smooth LIZE 0.7.2
+# Smooth LIZE 0.7.3
 
 This independent Windows build is based on Smooth v0.7.1 at
 https://github.com/fursonek/smooth/tree/0b93af734ee2cc3ff02f89d10e24eb874bd22107.
@@ -22,7 +22,7 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.7.2-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.7.3-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
@@ -84,13 +84,11 @@ a missing notification and reuse of one WPF fixture window.
 Unknown menus remain native. Test the desktop on a
 standard Windows 11 installation as well as a legacy menu installation.
 
-The optional wizard download is pinned to Glint 1.1.0 from shadijhade/glint.
-No Glint executable is bundled. The wizard asks the installed Smooth binary to
-prepare Japanese after a verified download. The first normal launch checks
-installed Glint as well. Preserve the user's language and opt-out marker.
-The Japanese catalog in
-Smooth/crates/platform/src/glint-ja.po contains the MIT notice and English
-message IDs from Glint v1.1.0. Preserve the notice when refreshing translations.
-Verify the full set of keys and placeholder counts against locales/zh-CN.po. Verify the URL, length, and SHA-256 against the
-official release when changing the pin. Update the browser link in the
-shell action handler as well.
+The optional Glint LIZE setup is built from Glint v1.1.0 plus Glint/lize.patch.
+It is licensed separately under Glint/LICENSE. See Glint/BUILD.md.
+Prepare dist/Glint-LIZE-Setup-1.1.0-x64.exe before running build.ps1.
+The MSI places that file in INSTALLFOLDER only when GLINTKIT=1. The wizard
+opens the folder on request. The user starts Glint setup separately.
+In-app updates leave the Glint application alone. Keep the Japanese catalog
+and its notice in Smooth/crates/platform/src/glint-ja.po. Update the
+standalone asset link in Smooth/crates/shell/src/acts.rs on future releases.
