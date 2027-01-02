@@ -35,7 +35,7 @@
  </Canvas>
  <StackPanel Margin="22,28,20,0">
    <StackPanel Orientation="Horizontal" Margin="4,0,0,6"><Image Name="Logo" Width="38" Height="38" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="Smooth" FontFamily="Segoe UI" FontSize="25" FontWeight="SemiBold" VerticalAlignment="Center" Margin="9,0,0,3"/></StackPanel>
-   <TextBlock Text="LIZE   ·   非公式版   /   0.7.4" FontSize="12" Margin="7,3,0,27" Foreground="#D9D7FB"/>
+   <TextBlock Text="LIZE   ·   非公式版   /   0.7.5" FontSize="12" Margin="7,3,0,27" Foreground="#D9D7FB"/>
    <Border Name="B0" CornerRadius="10"><TextBlock Name="T0" Style="{StaticResource Step}" Text="01     はじめに"/></Border>
    <Border Name="B1" CornerRadius="10" Margin="0,3"><TextBlock Name="T1" Style="{StaticResource Step}" Text="02     インストール先"/></Border>
    <Border Name="B2" CornerRadius="10"><TextBlock Name="T2" Style="{StaticResource Step}" Text="03     内容の確認"/></Border>

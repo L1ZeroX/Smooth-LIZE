@@ -1,10 +1,10 @@
-# Smooth LIZE 0.7.4
+# Smooth LIZE 0.7.5
 
-This independent Windows build is based on Smooth v0.7.1 at
-https://github.com/fursonek/smooth/tree/0b93af734ee2cc3ff02f89d10e24eb874bd22107.
+This independent Windows build is based on Smooth v0.7.2 at
+https://github.com/fursonek/smooth/tree/ab01cff09f4b0603bb0640538bc5282001fb2d7b.
 The upstream documentation under Smooth describes the original release.
 
-The 2026-12-30 customization includes the two-column launcher, Run dialog with user-scoped DPAPI history,
+The 2027-01-02 customization includes the two-column launcher, Run dialog with user-scoped DPAPI history,
 AI shortcuts, rise and hover motion, guarded taskbar reveal, overflow drag
 and drop, optional Glint integration, menu companion and Japanese setup.
 The community installer ships paired builds. Updates use this fork’s signed GitHub releases.
@@ -22,7 +22,7 @@ in PATH. The distributed binary was built for x86_64-pc-windows-gnu.
 From the source root, run ./build.ps1. This builds the locked Rust project
 under Smooth using cargo, compiles Menu/Build.ps1 and creates the per-user
 MSI and setup wizard. With a prebuilt matching shell, pass -Binary followed
-by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.7.4-x64.exe.
+by its path. The output for distribution is dist/Smooth-LIZE-Setup-0.7.5-x64.exe.
 Use -QA to create an additional test product with isolated installer identity
 and defaults. To run the unit tests, use cargo test --locked --release
 -p smooth-core -p smooth-shell -p smooth-platform under Smooth. The default configuration embedded
@@ -47,6 +47,8 @@ For a local preview of per-app distances, use
 
 Bump the workspace and lockfile versions, update the installer versions and
 generate fresh production and QA ProductCodes in both Package.cs and Setup.cs.
+Keep the manifest version in sync with Setup.cs. The wizard compares the installed
+file version to its assembly version so every older LIZE build can upgrade.
 Keep UpgradeCodes and component IDs stable. Test a previous installation with
 the QA installer. Use sign.ps1 on the signing machine after the final build.
 There is no key material for signing in this repository. The client pins the

@@ -71,13 +71,13 @@ try {
         $refs=@("System.Xaml.dll","WindowsBase.dll","PresentationFramework.dll","PresentationCore.dll") | ForEach-Object {if(Test-Path "$fw\WPF\$_"){"/r:$fw\WPF\$_"}else{"/r:$fw\$_"}}
         $res=@('/resource:SmoothLIZE.msi,app','/resource:smooth.ico,icon',"/resource:$base\Setup.xaml,ui",'/resource:LICENSE.txt,license',"/resource:$base\defaults.toml,defaults")
         $options=@('/nologo','/target:winexe','/optimize+','/platform:x64','/deterministic',"/win32manifest:$base\Setup.manifest",'/win32icon:smooth.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/codepage:65001')
-        & $csc @options @refs @res /out:Smooth-LIZE-Setup-0.7.4-x64.exe "$base\Setup.cs"
+        & $csc @options @refs @res /out:Smooth-LIZE-Setup-0.7.5-x64.exe "$base\Setup.cs"
         Confirm-BuildResult
         if ($QA) {
             $res[0]='/resource:qa.msi,app'
             & $csc @options @refs @res /define:QA /out:Wizard-QA.exe "$base\Setup.cs"
             Confirm-BuildResult
         }
-        Get-FileHash .\Smooth-LIZE-Setup-0.7.4-x64.exe
+        Get-FileHash .\Smooth-LIZE-Setup-0.7.5-x64.exe
     }
 } finally {Pop-Location}

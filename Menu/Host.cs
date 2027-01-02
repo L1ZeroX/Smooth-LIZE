@@ -1,4 +1,4 @@
-// Smooth LIZE 0.7.4 - menu companion, GPL-3.0-only
+// Smooth LIZE 0.7.5 - menu companion, GPL-3.0-only
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 [assembly:System.Reflection.AssemblyTitle("Smooth LIZE Menu")]
-[assembly:System.Reflection.AssemblyVersion("0.7.4.0")]
+[assembly:System.Reflection.AssemblyVersion("0.7.5.0")]
 namespace LizeDesk {
  internal static partial class Desk {
   internal static readonly string Bin=AppDomain.CurrentDomain.BaseDirectory;
@@ -27,8 +27,10 @@ namespace LizeDesk {
     if(args[0]=="--verify"){
       var cfg=Path.Combine(ShellArt.Home,"config.toml");
       if(!File.Exists(cfg)||!Look.Reload(true))return 3;
-      return Look.Active.Menu&&Look.Active.Expand&&Look.Active.Motion&&Look.Active.Night&&Look.Active.Calm&&
-        !Look.Active.Lift?0:4;
+      // Keep this new-profile check aligned with defaults.toml. Existing profiles
+      // may opt into motion or change the menu scope independently.
+      return Look.Active.Menu&&Look.Active.Expand&&Look.Active.FileMenu&&!Look.Active.AppMenu&&
+        !Look.Active.Motion&&!Look.Active.Lift&&Look.Active.Night&&Look.Active.Calm?0:4;
     }
     int pid;if(!int.TryParse(args[0],out pid))return 2;
     using(var main=Process.GetProcessById(pid)){

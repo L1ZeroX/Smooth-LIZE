@@ -1,8 +1,14 @@
 # Smooth LIZE
 
-Windows 11 x64 向けの日本語タスクバーとスタートメニューです。[Smooth](https://github.com/fursonek/smooth) v0.7.1 をベースにした非公式のカスタム版です。
+Windows 11 x64 向けの日本語タスクバーとスタートメニューです。[Smooth](https://github.com/fursonek/smooth) v0.7.2 をベースにした非公式のカスタム版です。
 
 [最新版のセットアップを入手](https://github.com/L1ZeroX/Smooth-LIZE/releases/latest) · [操作ガイド](Readme.txt) · [ビルド手順](BUILD.md)
+
+## v0.7.5 への更新
+
+「設定 → Smoothについて → 更新を確認」から「変更点を見る → 今すぐ更新」を選べます。手動で更新する場合は Smooth LIZE を終了し、以前と同じフォルダーにインストールしてください。既存の設定はそのまま使えます。
+
+[本家 v0.7.2 の修正](https://github.com/fursonek/smooth/releases/tag/v0.7.2)を取り込み、タスクバーからのウィンドウ切り替えや日本語入力中の検索を改善しました。LIZE の2列スタート、アプリ別のバー表示位置、ドックフォルダー、Dynamic Island、日本語 IME、右クリックメニュー、Glint 連携を引き継いでいます。更新には LIZE 専用の署名付きセットアップを使います。
 
 ## インストール
 
@@ -50,7 +56,7 @@ Windows の新しいメニューが残った場合は、右クリック位置の
 2. 完了画面で「Glint LIZE の保存先を開く」を押します。起動中の Glint は作業を保存してトレイから終了します。
 3. 保存された `Glint-LIZE-Setup-1.1.0-r2-x64.exe` を開き、標準の保存先でセットアップします。同梱版の再ダウンロードは不要です。
 
-アプリ内更新では Glint を追加しません。後から [単体のセットアップ](https://github.com/L1ZeroX/Smooth-LIZE/releases/download/v0.7.4/Glint-LIZE-Setup-1.1.0-r2-x64.exe) を取得できます。通常版の更新をインストールすると LIZE の変更が上書きされることがあります。既存設定の自動更新は Glint の「設定」で確認してください。
+アプリ内更新では Glint を追加しません。後から [単体のセットアップ](https://github.com/L1ZeroX/Smooth-LIZE/releases/download/v0.7.5/Glint-LIZE-Setup-1.1.0-r2-x64.exe) を取得できます。通常版の更新をインストールすると LIZE の変更が上書きされることがあります。既存設定の自動更新は Glint の「設定」で確認してください。
 
 新規インストールは **LIZE オン・コンパクト配置** で始まります。左に幅216のフォルダーツリーを表示し、プレビューを閉じます。余白をダブルクリックすると上の階層に移動します。ZIP には Windows のアイコンを使います。
 
